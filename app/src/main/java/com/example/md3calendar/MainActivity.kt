@@ -788,6 +788,7 @@ data class AppSettingsState(
     val timeFeedbackEnabled: Boolean = true,
     val showHolidayDescriptions: Boolean = true,
     val kannadaModeEnabled: Boolean = false,
+    val showPanchangaCard: Boolean = true,
     val layerVisibility: Map<CalendarLayer, Boolean> = CalendarLayer.entries.associateWith { true },
     val layerColors: Map<CalendarLayer, Color> = CalendarLayer.entries.associateWith { it.defaultColor }
 )
@@ -851,6 +852,7 @@ object AppStorage {
                 timeFeedbackEnabled = obj.optBoolean("timeFeedbackEnabled", true),
                 showHolidayDescriptions = obj.optBoolean("showHolidayDescriptions", true),
                 kannadaModeEnabled = obj.optBoolean("kannadaModeEnabled", false),
+                showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
                 layerVisibility = visibility,
                 layerColors = colors
             )
@@ -872,6 +874,7 @@ object AppStorage {
             put("timeFeedbackEnabled", state.timeFeedbackEnabled)
             put("showHolidayDescriptions", state.showHolidayDescriptions)
             put("kannadaModeEnabled", state.kannadaModeEnabled)
+            put("showPanchangaCard", state.showPanchangaCard)
             put("layerVisibility", JSONObject().apply {
                 state.layerVisibility.forEach { (k, v) -> put(k.key, v) }
             })
@@ -1765,6 +1768,18 @@ fun Md3CalendarRoot(
                                     modifier = Modifier.padding(bottom = 10.dp)
                                 )
                             }
+                        }
+
+                        AnimatedVisibility(
+                            visible = settings.showPanchangaCard && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+                        ) {
+                            DailyPanchangaCard(
+                                date = selectedDate,
+                                kannadaMode = settings.kannadaModeEnabled,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
                         }
 
                         val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
@@ -2678,6 +2693,25 @@ fun CalendarSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily Panchanga (ಪಂಚಾಂಗ)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Show Tithi, Nakshatra, Yoga, Karana & Rahu Kala card",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.showPanchangaCard,
+                            onCheckedChange = { onUpdateSettings(settings.copy(showPanchangaCard = it)) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Timer chime & strong vibration", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "Smooth harmonic chime + haptics on timer & clock dial",
@@ -3285,6 +3319,405 @@ fun QuickDateJumpDialog(
             }
         }
     )
+}
+
+
+data class DailyPanchangaInfo(
+    val samvatsaraKn: String,
+    val samvatsaraEn: String,
+    val masaKn: String,
+    val masaEn: String,
+    val varaKn: String,
+    val varaEn: String,
+    val pakshaKn: String,
+    val pakshaEn: String,
+    val tithiKn: String,
+    val tithiEn: String,
+    val nakshatraKn: String,
+    val nakshatraEn: String,
+    val yogaKn: String,
+    val yogaEn: String,
+    val karanaKn: String,
+    val karanaEn: String,
+    val rahuKala: String,
+    val yamaganda: String,
+    val gulikaKala: String,
+    val abhijitMuhurta: String
+)
+
+object PanchangaCalculator {
+    private val tithisKn = listOf(
+        "ಪಾಡ್ಯ", "ಬಿದಿಗೆ", "ತದಿಗೆ", "ಚೌತಿ", "ಪಂಚಮಿ",
+        "ಷಷ್ಠಿ", "ಸಪ್ತಮಿ", "ಅಷ್ಟಮಿ", "ನವಮಿ", "ದಶಮಿ",
+        "ಏಕಾದಶಿ", "ದ್ವಾದಶಿ", "ತ್ರಯೋದಶಿ", "ಚತುರ್ದಶಿ"
+    )
+    private val tithisEn = listOf(
+        "Pratipada", "Dwitiya", "Tritiya", "Chaturthi", "Panchami",
+        "Shashthi", "Saptami", "Ashtami", "Navami", "Dashami",
+        "Ekadashi", "Dwadashi", "Trayodashi", "Chaturdashi"
+    )
+
+    private val nakshatrasKn = listOf(
+        "ಅಶ್ವಿನಿ", "ಭರಣಿ", "ಕೃತ್ತಿಕಾ", "ರೋಹಿಣಿ", "ಮೃಗಶಿರ", "ಆರ್ದ್ರಾ",
+        "ಪುನರ್ವಸು", "ಪುಷ್ಯ", "ಆಶ್ಲೇಷ", "ಮಘ", "ಪೂರ್ವ ಫಲ್ಗುಣಿ", "ಉತ್ತರ ಫಲ್ಗುಣಿ",
+        "ಹಸ್ತ", "ಚಿತ್ತಾ", "ಸ್ವಾತಿ", "ವಿಶಾಖ", "ಅನುರಾಧ", "ಜ್ಯೇಷ್ಠ",
+        "ಮೂಲ", "ಪೂರ್ವಾಷಾಢ", "ಉತ್ತರಾಷಾಢ", "ಶ್ರವಣ", "ಧನಿಷ್ಠ", "ಶತಭಿಷ",
+        "ಪೂರ್ವಾಭಾದ್ರ", "ಉತ್ತರಾಭಾದ್ರ", "ರೇವತಿ"
+    )
+    private val nakshatrasEn = listOf(
+        "Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra",
+        "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni",
+        "Hasta", "Chitra", "Swati", "Vishakha", "Anuradha", "Jyeshtha",
+        "Mula", "Purva Ashadha", "Uttara Ashadha", "Shravana", "Dhanishta", "Shatabhisha",
+        "Purva Bhadrapada", "Uttara Bhadrapada", "Revati"
+    )
+
+    private val yogasKn = listOf(
+        "ವಿಷ್ಕಂಭ", "ಪ್ರೀತಿ", "ಆಯುಷ್ಮಾನ್", "ಸೌಭಾಗ್ಯ", "ಶೋಭನ", "ಅತಿಗಂಡ",
+        "ಸುಕರ್ಮ", "ಧೃತಿ", "ಶೂಲ", "ಗಂಡ", "ವೃದ್ಧಿ", "ಧ್ರುವ",
+        "ವ್ಯಾಘಾತ", "ಹರ್ಷಣ", "ವಜ್ರ", "ಸಿದ್ಧಿ", "ವ್ಯತೀಪಾತ", "ವರೀಯಾನ್",
+        "ಪರಿಘ", "ಶಿವ", "ಸಿದ್ಧ", "ಸಾಧ್ಯ", "ಶುಭ", "ಶುಕ್ಲ",
+        "ಬ್ರಹ್ಮ", "ಐಂದ್ರ", "ವೈಧೃತಿ"
+    )
+    private val yogasEn = listOf(
+        "Vishkambha", "Priti", "Ayushman", "Saubhagya", "Shobhana", "Atiganda",
+        "Sukarma", "Dhriti", "Shula", "Ganda", "Vriddhi", "Dhruva",
+        "Vyaghata", "Harshana", "Vajra", "Siddhi", "Vyatipata", "Variyan",
+        "Parigha", "Shiva", "Siddha", "Sadhya", "Shubha", "Shukla",
+        "Brahma", "Indra", "Vaidhriti"
+    )
+
+    private val karanasKn = listOf(
+        "ಬವ", "ಬಾಲವ", "ಕೌಲವ", "ತೈತಿಲ", "ಗರಜ", "ವಣಿಜ", "ವಿಷ್ಟಿ (ಭದ್ರ)"
+    )
+    private val karanasEn = listOf(
+        "Bava", "Balava", "Kaulava", "Taitila", "Garaja", "Vanija", "Vishti (Bhadra)"
+    )
+
+    fun compute(date: LocalDate): DailyPanchangaInfo {
+        val isParabhava = date.year == 2026 || (date.year == 2027 && date.monthValue <= 3)
+        val samvatsaraKn = if (isParabhava) "ಪರಾಭವ ಸಂವತ್ಸರ" else "ಪ್ಲವಂಗ ಸಂವತ್ಸರ"
+        val samvatsaraEn = if (isParabhava) "Parabhava Samvatsara" else "Plavanga Samvatsara"
+
+        val (masaKn, masaEn) = when (date.monthValue) {
+            1 -> "ಪುಷ್ಯ / ಮಾಘ" to "Pushya / Magha"
+            2 -> "ಮಾಘ / ಫಾಲ್ಗುಣ" to "Magha / Phalguna"
+            3 -> "ಫಾಲ್ಗುಣ / ಚೈತ್ರ" to "Phalguna / Chaitra"
+            4 -> "ಚೈತ್ರ / ವೈಶಾಖ" to "Chaitra / Vaishakha"
+            5 -> "ವೈಶಾಖ / ಜ್ಯೇಷ್ಠ" to "Vaishakha / Jyeshtha"
+            6 -> "ಜ್ಯೇಷ್ಠ / ಆಷಾಢ" to "Jyeshtha / Ashadha"
+            7 -> "ಆಷಾಢ / ಶ್ರಾವಣ" to "Ashadha / Shravana"
+            8 -> "ಶ್ರಾವಣ / ಭಾದ್ರಪದ" to "Shravana / Bhadrapada"
+            9 -> "ಭಾದ್ರಪದ / ಆಶ್ವಯುಜ" to "Bhadrapada / Ashwayuja"
+            10 -> "ಆಶ್ವಯುಜ / ಕಾರ್ತಿಕ" to "Ashwayuja / Kartika"
+            11 -> "ಕಾರ್ತಿಕ / ಮಾರ್ಗಶಿರ" to "Kartika / Margashira"
+            else -> "ಮಾರ್ಗಶಿರ / ಪುಷ್ಯ" to "Margashira / Pushya"
+        }
+
+        val (varaKn, varaEn) = when (date.dayOfWeek) {
+            DayOfWeek.SUNDAY -> "ಭಾನುವಾರ (ರವಿ ವಾರ)" to "Sunday (Ravi Vara)"
+            DayOfWeek.MONDAY -> "ಸೋಮವಾರ (ಇಂದು ವಾರ)" to "Monday (Soma Vara)"
+            DayOfWeek.TUESDAY -> "ಮಂಗಳವಾರ (ಕುಜ ವಾರ)" to "Tuesday (Mangala Vara)"
+            DayOfWeek.WEDNESDAY -> "ಬುಧವಾರ (ಸೌಮ್ಯ ವಾರ)" to "Wednesday (Budha Vara)"
+            DayOfWeek.THURSDAY -> "ಗುರುವಾರ (ಬೃಹಸ್ಪತಿ ವಾರ)" to "Thursday (Guru Vara)"
+            DayOfWeek.FRIDAY -> "ಶುಕ್ರವಾರ (ಭೃಗು ವಾರ)" to "Friday (Shukra Vara)"
+            DayOfWeek.SATURDAY -> "ಶನಿವಾರ (ಮಂದ ವಾರ)" to "Saturday (Shani Vara)"
+        }
+
+        // Reference New Moon: Dec 9, 2026 (Margashira Amavasya)
+        val refNewMoon = LocalDate.of(2026, 12, 9)
+        val daysSince = ChronoUnit.DAYS.between(refNewMoon, date)
+        val lunarDay = (((daysSince % 29.530588).let { if (it < 0) it + 29.530588 else it }).toInt() % 30) + 1
+
+        val pakshaKn = if (lunarDay <= 15) "ಶುಕ್ಲ ಪಕ್ಷ" else "ಕೃಷ್ಣ ಪಕ್ಷ"
+        val pakshaEn = if (lunarDay <= 15) "Shukla Paksha" else "Krishna Paksha"
+
+        val tithiIndex = if (lunarDay <= 15) lunarDay else lunarDay - 15
+        val tithiKn = if (tithiIndex == 15) {
+            if (lunarDay == 15) "ಹುಣ್ಣಿಮೆ (ಪೌರ್ಣಮಿ)" else "ಅಮಾವಾಸ್ಯೆ"
+        } else tithisKn[(tithiIndex - 1).coerceIn(0, 13)]
+
+        val tithiEn = if (tithiIndex == 15) {
+            if (lunarDay == 15) "Purnima (Full Moon)" else "Amavasya (New Moon)"
+        } else tithisEn[(tithiIndex - 1).coerceIn(0, 13)]
+
+        // Reference Nakshatra & Yoga progression (27-day sidereal cycle)
+        val siderealIdx = (((daysSince + 22) % 27).let { if (it < 0) it + 27 else it }).toInt() % 27
+        val yogaIdx = (((daysSince + 13) % 27).let { if (it < 0) it + 27 else it }).toInt() % 27
+        val karanaIdx = (((daysSince * 2) % 7).let { if (it < 0) it + 7 else it }).toInt() % 7
+
+        val (rahu, yama, gulika) = when (date.dayOfWeek) {
+            DayOfWeek.SUNDAY -> Triple("04:30 PM – 06:00 PM", "12:00 PM – 01:30 PM", "03:00 PM – 04:30 PM")
+            DayOfWeek.MONDAY -> Triple("07:30 AM – 09:00 AM", "10:30 AM – 12:00 PM", "01:30 PM – 03:00 PM")
+            DayOfWeek.TUESDAY -> Triple("03:00 PM – 04:30 PM", "09:00 AM – 10:30 AM", "12:00 PM – 01:30 PM")
+            DayOfWeek.WEDNESDAY -> Triple("12:00 PM – 01:30 PM", "07:30 AM – 09:00 AM", "10:30 AM – 12:00 PM")
+            DayOfWeek.THURSDAY -> Triple("01:30 PM – 03:00 PM", "06:00 AM – 07:30 AM", "09:00 AM – 10:30 AM")
+            DayOfWeek.FRIDAY -> Triple("10:30 AM – 12:00 PM", "03:00 PM – 04:30 PM", "07:30 AM – 09:00 AM")
+            DayOfWeek.SATURDAY -> Triple("09:00 AM – 10:30 AM", "01:30 PM – 03:00 PM", "06:00 AM – 07:30 AM")
+        }
+
+        val abhijit = if (date.dayOfWeek == DayOfWeek.WEDNESDAY) {
+            "11:52 AM – 12:38 PM (Avoid travel)"
+        } else {
+            "11:52 AM – 12:38 PM"
+        }
+
+        return DailyPanchangaInfo(
+            samvatsaraKn = samvatsaraKn,
+            samvatsaraEn = samvatsaraEn,
+            masaKn = masaKn,
+            masaEn = masaEn,
+            varaKn = varaKn,
+            varaEn = varaEn,
+            pakshaKn = pakshaKn,
+            pakshaEn = pakshaEn,
+            tithiKn = tithiKn,
+            tithiEn = tithiEn,
+            nakshatraKn = nakshatrasKn[siderealIdx],
+            nakshatraEn = nakshatrasEn[siderealIdx],
+            yogaKn = yogasKn[yogaIdx],
+            yogaEn = yogasEn[yogaIdx],
+            karanaKn = karanasKn[karanaIdx],
+            karanaEn = karanasEn[karanaIdx],
+            rahuKala = rahu,
+            yamaganda = yama,
+            gulikaKala = gulika,
+            abhijitMuhurta = abhijit
+        )
+    }
+}
+
+@Composable
+fun DailyPanchangaCard(
+    date: LocalDate,
+    kannadaMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val panchanga = remember(date) { PanchangaCalculator.compute(date) }
+    var expanded by remember { mutableStateOf(false) }
+
+    Card(
+        onClick = { expanded = !expanded },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Header row: Panchanga title + Samvatsara/Masa + Read Aloud + Expand chevron
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Brightness7,
+                            contentDescription = "Panchanga",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = if (kannadaMode) "ದೈನಂದಿನ ಪಂಚಾಂಗ" else "Daily Panchanga",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = if (kannadaMode) "${panchanga.samvatsaraKn} • ${panchanga.masaKn} ಮಾಸ"
+                            else "${panchanga.samvatsaraEn} • ${panchanga.masaEn} Masa",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Read Panchanga Aloud button
+                    Surface(
+                        onClick = {
+                            val summaryHoliday = HolidayInfo(
+                                title = if (kannadaMode) "ದೈನಂದಿನ ಪಂಚಾಂಗ" else "Daily Panchanga",
+                                type = if (kannadaMode) "${panchanga.pakshaKn}, ${panchanga.tithiKn}"
+                                else "${panchanga.pakshaEn}, ${panchanga.tithiEn}",
+                                importance = if (kannadaMode) {
+                                    "${panchanga.varaKn}. ನಕ್ಷತ್ರ: ${panchanga.nakshatraKn}. ಯೋಗ: ${panchanga.yogaKn}. ಕರಣ: ${panchanga.karanaKn}."
+                                } else {
+                                    "${panchanga.varaEn}. Nakshatra: ${panchanga.nakshatraEn}. Yoga: ${panchanga.yogaEn}. Karana: ${panchanga.karanaEn}."
+                                },
+                                tradition = if (kannadaMode) "ರಾಹು ಕಾಲ: ${panchanga.rahuKala}"
+                                else "Rahu Kala: ${panchanga.rahuKala}",
+                                symbol = HolidaySymbol.NEW_YEAR_SPARK
+                            )
+                            HolidayTtsManager.speakNextRandomVoice(
+                                context = context,
+                                holiday = summaryHoliday,
+                                includeDescription = true,
+                                kannadaMode = kannadaMode
+                            )
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = "Read Panchanga aloud",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Collapse Panchanga" else "Expand Muhurta timings",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Compact 4-Chip Panchanga Limb Summary (Tithi, Nakshatra, Yoga, Karana)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PanchangaPillChip(
+                    label = if (kannadaMode) "ತಿಥಿ" else "Tithi",
+                    value = if (kannadaMode) "${panchanga.pakshaKn.substringBefore(" ")} ${panchanga.tithiKn}"
+                    else "${panchanga.pakshaEn.substringBefore(" ")} ${panchanga.tithiEn}"
+                )
+                PanchangaPillChip(
+                    label = if (kannadaMode) "ನಕ್ಷತ್ರ" else "Nakshatra",
+                    value = if (kannadaMode) panchanga.nakshatraKn else panchanga.nakshatraEn
+                )
+                PanchangaPillChip(
+                    label = if (kannadaMode) "ಯೋಗ" else "Yoga",
+                    value = if (kannadaMode) panchanga.yogaKn else panchanga.yogaEn
+                )
+                PanchangaPillChip(
+                    label = if (kannadaMode) "ಕರಣ" else "Karana",
+                    value = if (kannadaMode) panchanga.karanaKn else panchanga.karanaEn
+                )
+            }
+
+            // Expanded Auspicious / Inauspicious Timings (Rahu Kala, Yamaganda, Gulika, Abhijit)
+            if (expanded) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.14f)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PanchangaTimingRow(
+                        title = if (kannadaMode) "ವಾರ (Vara)" else "Vara",
+                        time = if (kannadaMode) panchanga.varaKn else panchanga.varaEn,
+                        highlight = false
+                    )
+                    PanchangaTimingRow(
+                        title = if (kannadaMode) "ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (ಶುಭ)" else "Abhijit Muhurta (Auspicious)",
+                        time = panchanga.abhijitMuhurta,
+                        highlight = true
+                    )
+                    PanchangaTimingRow(
+                        title = if (kannadaMode) "ರಾಹು ಕಾಲ" else "Rahu Kala",
+                        time = panchanga.rahuKala,
+                        highlight = false
+                    )
+                    PanchangaTimingRow(
+                        title = if (kannadaMode) "ಯಮಗಂಡ ಕಾಲ" else "Yamaganda",
+                        time = panchanga.yamaganda,
+                        highlight = false
+                    )
+                    PanchangaTimingRow(
+                        title = if (kannadaMode) "ಗುಳಿಕ ಕಾಲ" else "Gulika Kala",
+                        time = panchanga.gulikaKala,
+                        highlight = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanchangaPillChip(label: String, value: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun PanchangaTimingRow(title: String, time: String, highlight: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
+            color = if (highlight) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+        )
+        Text(
+            text = time,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlight) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
 }
 
 data class HolidayVoiceProfile(
