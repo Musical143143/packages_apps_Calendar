@@ -1171,8 +1171,7 @@ fun Md3CalendarRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(68.dp)
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 androidx.compose.animation.AnimatedVisibility(
@@ -1180,110 +1179,63 @@ fun Md3CalendarRoot(
                                     enter = fadeIn(tween(220, delayMillis = 50)),
                                     exit = fadeOut(tween(150))
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        // Row 1: Menu + Full Unclipped Month Title + Search + Google Account Avatar
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            IconButton(onClick = {
-                                                scope.launch { drawerState.open() }
-                                            }) {
+                                            IconButton(
+                                                onClick = { scope.launch { drawerState.open() } },
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
                                                 Icon(Icons.Default.Menu, contentDescription = "Open menu")
                                             }
-                                            Column(
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
+                                                    .weight(1f)
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .clickable { showJumpDateDialog = true }
                                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                                             ) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        text = if (settings.kannadaModeEnabled) {
-                                                            KannadaCalendarHelper.getKannadaMonthYear(currentMonth)
-                                                        } else {
-                                                            currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-                                                        },
-                                                        style = MaterialTheme.typography.titleLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.Default.ArrowDropDown,
-                                                        contentDescription = null
-                                                    )
-                                                }
-                                                val totalToday = events.count {
-                                                    it.date == today &&
-                                                        !it.isCompleted &&
-                                                        (settings.layerVisibility[it.layer] ?: true)
-                                                }
                                                 Text(
                                                     text = if (settings.kannadaModeEnabled) {
-                                                        KannadaCalendarHelper.getKannadaMasaBanner(currentMonth)
-                                                    } else if (totalToday == 0) {
-                                                        "All caught up today"
+                                                        KannadaCalendarHelper.getKannadaMonthYear(currentMonth)
                                                     } else {
-                                                        "$totalToday pending today"
+                                                        currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
                                                     },
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                Icon(
+                                                    imageVector = Icons.Default.ArrowDropDown,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
                                             }
-                                        }
 
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            AnimatedVisibility(
-                                                visible = selectedDate != today || currentMonth != YearMonth.from(today),
-                                                enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
-                                                exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f)
+                                            IconButton(
+                                                onClick = { searchActive = true },
+                                                modifier = Modifier.size(38.dp)
                                             ) {
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        selectedDate = today
-                                                        currentMonth = YearMonth.from(today)
-                                                    },
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                    modifier = Modifier
-                                                        .height(34.dp)
-                                                        .padding(end = 2.dp)
-                                                ) {
-                                                    Text("Today", style = MaterialTheme.typography.labelMedium)
-                                                }
+                                                Icon(
+                                                    Icons.Default.Search,
+                                                    contentDescription = "Search",
+                                                    modifier = Modifier.size(21.dp)
+                                                )
                                             }
-                                            FilterChip(
-                                                selected = settings.kannadaModeEnabled,
-                                                onClick = {
-                                                    onUpdateSettings(
-                                                        settings.copy(kannadaModeEnabled = !settings.kannadaModeEnabled)
-                                                    )
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = if (settings.kannadaModeEnabled) "ಕನ್ನಡ" else "ಕ",
-                                                        fontWeight = FontWeight.Bold,
-                                                        style = MaterialTheme.typography.labelMedium
-                                                    )
-                                                },
-                                                modifier = Modifier.height(32.dp)
-                                            )
-                                            IconButton(onClick = { searchActive = true }) {
-                                                Icon(Icons.Default.Search, contentDescription = "Search")
-                                            }
-                                            IconButton(onClick = { showJumpDateDialog = true }) {
-                                                Icon(Icons.Default.CalendarMonth, contentDescription = "Select date")
-                                            }
+
                                             Box(
                                                 modifier = Modifier
-                                                    .padding(start = 2.dp)
                                                     .clip(CircleShape)
                                                     .clickable { showAccountSwitcherDialog = true }
                                             ) {
@@ -1293,6 +1245,114 @@ fun Md3CalendarRoot(
                                                     size = 34.dp,
                                                     showCornerBadge = false
                                                 )
+                                            }
+                                        }
+
+                                        // Row 2: Masa / Status Subtitle on Left + Today, Kannada & Date-Jump Pills on Right
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 10.dp, end = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            val totalToday = events.count {
+                                                it.date == today &&
+                                                    !it.isCompleted &&
+                                                    (settings.layerVisibility[it.layer] ?: true)
+                                            }
+                                            Text(
+                                                text = if (settings.kannadaModeEnabled) {
+                                                    KannadaCalendarHelper.getKannadaMasaBanner(currentMonth)
+                                                } else if (totalToday == 0) {
+                                                    "All caught up today"
+                                                } else {
+                                                    "$totalToday pending today"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                AnimatedVisibility(
+                                                    visible = selectedDate != today || currentMonth != YearMonth.from(today),
+                                                    enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.88f),
+                                                    exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.88f)
+                                                ) {
+                                                    Surface(
+                                                        onClick = {
+                                                            selectedDate = today
+                                                            currentMonth = YearMonth.from(today)
+                                                        },
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                                        modifier = Modifier.height(28.dp)
+                                                    ) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier.padding(horizontal = 10.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = if (settings.kannadaModeEnabled) "ಇಂದು" else "Today",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Surface(
+                                                    onClick = {
+                                                        onUpdateSettings(
+                                                            settings.copy(kannadaModeEnabled = !settings.kannadaModeEnabled)
+                                                        )
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = if (settings.kannadaModeEnabled) MaterialTheme.colorScheme.secondaryContainer
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    modifier = Modifier.height(28.dp)
+                                                ) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier.padding(horizontal = 10.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = if (settings.kannadaModeEnabled) "ಕನ್ನಡ" else "EN / ಕ",
+                                                            fontWeight = FontWeight.Bold,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (settings.kannadaModeEnabled) MaterialTheme.colorScheme.onSecondaryContainer
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+
+                                                Surface(
+                                                    onClick = { showJumpDateDialog = true },
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.CalendarMonth,
+                                                            contentDescription = "Select date",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
