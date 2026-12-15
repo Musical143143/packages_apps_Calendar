@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1168,17 +1169,63 @@ fun Md3CalendarRoot(
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.statusBarsPadding()
                         ) {
-                            Box(
+                            val emphasizedEasing = remember { CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f) }
+
+                            AnimatedContent(
+                                targetState = searchActive,
+                                transitionSpec = {
+                                    if (targetState) {
+                                        // Expanding into Search Bar from top-right search button origin
+                                        (fadeIn(animationSpec = tween(220, delayMillis = 70, easing = emphasizedEasing)) +
+                                            scaleIn(
+                                                animationSpec = tween(280, delayMillis = 40, easing = emphasizedEasing),
+                                                initialScale = 0.86f,
+                                                transformOrigin = TransformOrigin(0.88f, 0.35f)
+                                            )) togetherWith
+                                            fadeOut(animationSpec = tween(110, easing = LinearEasing)) using
+                                            SizeTransform(
+                                                clip = false,
+                                                sizeAnimationSpec = { _, _ ->
+                                                    tween(durationMillis = 260, easing = emphasizedEasing)
+                                                }
+                                            )
+                                    } else {
+                                        // Collapsing Search Bar back into Header smoothly
+                                        fadeIn(animationSpec = tween(220, delayMillis = 80, easing = emphasizedEasing)) togetherWith
+                                            (fadeOut(animationSpec = tween(140, easing = LinearEasing)) +
+                                                scaleOut(
+                                                    animationSpec = tween(200, easing = emphasizedEasing),
+                                                    targetScale = 0.88f,
+                                                    transformOrigin = TransformOrigin(0.88f, 0.35f)
+                                                )) using
+                                            SizeTransform(
+                                                clip = false,
+                                                sizeAnimationSpec = { _, _ ->
+                                                    tween(durationMillis = 250, easing = emphasizedEasing)
+                                                }
+                                            )
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = !searchActive,
-                                    enter = fadeIn(tween(220, delayMillis = 50)),
-                                    exit = fadeOut(tween(150))
-                                ) {
+                                label = "TopBarSearchMorph"
+                            ) { isSearching ->
+                                if (isSearching) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Md3DockedSearchBar(
+                                            query = searchQuery,
+                                            onQueryChange = { searchQuery = it },
+                                            onBack = { closeSearch() },
+                                            onClear = { searchQuery = "" }
+                                        )
+                                    }
+                                } else {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1356,22 +1403,6 @@ fun Md3CalendarRoot(
                                             }
                                         }
                                     }
-                                }
-
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = searchActive,
-                                    enter = fadeIn(tween(240, delayMillis = 40)) +
-                                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 } +
-                                        scaleIn(tween(260), initialScale = 0.96f),
-                                    exit = fadeOut(tween(160)) +
-                                        slideOutHorizontally(tween(180)) { it / 4 }
-                                ) {
-                                    Md3DockedSearchBar(
-                                        query = searchQuery,
-                                        onQueryChange = { searchQuery = it },
-                                        onBack = { closeSearch() },
-                                        onClear = { searchQuery = "" }
-                                    )
                                 }
                             }
                         }
@@ -2924,18 +2955,38 @@ fun Md3DockedSearchBar(
     modifier: Modifier = Modifier
 ) {
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    var appeared by remember { mutableStateOf(false) }
+
+    // Smoothly rotate leading arrow in as pill expands, and request IME focus AFTER morph completes
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (appeared) 0f else 75f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "SearchBackRotation"
+    )
 
     LaunchedEffect(Unit) {
-        delay(80)
-        focusRequester.requestFocus()
+        appeared = true
+        // Wait for TopBar morph & calendar collapse to settle so IME keyboard doesn't stutter the animation
+        delay(240)
+        runCatching { focusRequester.requestFocus() }
     }
 
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        tonalElevation = 2.dp,
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(52.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                shape = CircleShape
+            )
     ) {
         Row(
             modifier = Modifier
@@ -2944,13 +2995,19 @@ fun Md3DockedSearchBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = onBack,
+                onClick = {
+                    focusManager.clearFocus()
+                    onBack()
+                },
                 modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = arrowRotation
+                    }
                 )
             }
 
@@ -2960,12 +3017,17 @@ fun Md3DockedSearchBar(
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (query.isEmpty()) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = query.isEmpty(),
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(100))
+                ) {
                     Text(
                         text = "Search events, notes, places…",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -2985,8 +3047,8 @@ fun Md3DockedSearchBar(
 
             AnimatedVisibility(
                 visible = query.isNotEmpty(),
-                enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f),
-                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f)
+                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.75f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.75f)
             ) {
                 IconButton(
                     onClick = onClear,
