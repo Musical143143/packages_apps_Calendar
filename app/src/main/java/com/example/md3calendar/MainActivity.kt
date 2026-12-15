@@ -1523,7 +1523,7 @@ fun Md3CalendarRoot(
                                                         textAlign = TextAlign.Center,
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (day == DayOfWeek.SUNDAY) MaterialTheme.colorScheme.error
+                                                        color = if (day == DayOfWeek.SUNDAY) (if (isSystemInDarkTheme()) Color(0xFFFF4D4D) else Color(0xFFD50000))
                                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -1598,7 +1598,7 @@ fun Md3CalendarRoot(
                                                         Text(
                                                             text = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = if (date.dayOfWeek == DayOfWeek.SUNDAY) MaterialTheme.colorScheme.error
+                                                            color = if (date.dayOfWeek == DayOfWeek.SUNDAY) (if (isSystemInDarkTheme()) Color(0xFFFF4D4D) else Color(0xFFD50000))
                                                             else MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                         DayCell(
@@ -3754,6 +3754,8 @@ fun DayCell(
 ) {
     val isHoliday = holiday != null
     val isSunday = date.dayOfWeek == DayOfWeek.SUNDAY
+    val darkTheme = isSystemInDarkTheme()
+    val sundayRed = if (darkTheme) Color(0xFFFF4D4D) else Color(0xFFD50000)
     val holidayAccent = layerColors[CalendarLayer.HOLIDAYS] ?: Color(0xFF26A69A)
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -3774,6 +3776,7 @@ fun DayCell(
 
     val containerColor by animateColorAsState(
         targetValue = when {
+            isSelected && isSunday -> sundayRed
             isSelected -> MaterialTheme.colorScheme.primary
             isHoliday -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
             else -> Color.Transparent
@@ -3859,12 +3862,13 @@ fun DayCell(
                 Text(
                     text = if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(date.dayOfMonth) else date.dayOfMonth.toString(),
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected || isToday || isHoliday) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (isSelected || isToday || isHoliday || isSunday) FontWeight.Bold else FontWeight.Normal,
                     color = when {
+                        isSelected && isSunday -> Color.White
                         isSelected -> MaterialTheme.colorScheme.onPrimary
+                        isSunday -> sundayRed
                         isHoliday -> MaterialTheme.colorScheme.onTertiaryContainer
                         isToday -> MaterialTheme.colorScheme.primary
-                        isSunday -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                 )
