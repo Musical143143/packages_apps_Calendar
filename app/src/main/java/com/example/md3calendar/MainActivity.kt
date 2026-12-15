@@ -518,6 +518,250 @@ object HolidayRepository {
     }
 }
 
+data class KannadaHolidayText(
+    val title: String,
+    val type: String,
+    val importance: String,
+    val tradition: String
+)
+
+object KannadaCalendarHelper {
+    private val kannadaDigits = charArrayOf('೦', '೧', '೨', '೩', '೪', '೫', '೬', '೭', '೮', '೯')
+
+    fun toKannadaDigits(number: Int): String {
+        return number.toString().map { ch ->
+            if (ch in '0'..'9') kannadaDigits[ch - '0'] else ch
+        }.joinToString("")
+    }
+
+    fun getKannadaMonthYear(ym: YearMonth): String {
+        val m = when (ym.monthValue) {
+            1 -> "ಜನವರಿ"
+            2 -> "ಫೆಬ್ರವರಿ"
+            3 -> "ಮಾರ್ಚ್"
+            4 -> "ಏಪ್ರಿಲ್"
+            5 -> "ಮೇ"
+            6 -> "ಜೂನ್"
+            7 -> "ಜುಲೈ"
+            8 -> "ಆಗಸ್ಟ್"
+            9 -> "ಸೆಪ್ಟೆಂಬರ್"
+            10 -> "ಅಕ್ಟೋಬರ್"
+            11 -> "ನವೆಂಬರ್"
+            12 -> "ಡಿಸೆಂಬರ್"
+            else -> ""
+        }
+        return "$m ${toKannadaDigits(ym.year)}"
+    }
+
+    fun getKannadaMasaBanner(ym: YearMonth): String {
+        val samvatsara = if (ym.year == 2026 || (ym.year == 2027 && ym.monthValue <= 3)) {
+            "ಪರಾಭವ ಸಂವತ್ಸರ"
+        } else {
+            "ಪ್ಲವಂಗ ಸಂವತ್ಸರ"
+        }
+        val masa = when (ym.monthValue) {
+            1 -> "ಪುಷ್ಯ / ಮಾಘ ಮಾಸ"
+            2 -> "ಮಾಘ / ಫಾಲ್ಗುಣ ಮಾಸ"
+            3 -> "ಫಾಲ್ಗುಣ / ಚೈತ್ರ ಮಾಸ"
+            4 -> "ಚೈತ್ರ / ವೈಶಾಖ ಮಾಸ"
+            5 -> "ವೈಶಾಖ / ಜ್ಯೇಷ್ಠ ಮಾಸ"
+            6 -> "ಜ್ಯೇಷ್ಠ / ಆಷಾಢ ಮಾಸ"
+            7 -> "ಆಷಾಢ / ಶ್ರಾವಣ ಮಾಸ"
+            8 -> "ಶ್ರಾವಣ / ಭಾದ್ರಪದ ಮಾಸ"
+            9 -> "ಭಾದ್ರಪದ / ಆಶ್ವಯುಜ ಮಾಸ"
+            10 -> "ಆಶ್ವಯುಜ / ಕಾರ್ತಿಕ ಮಾಸ"
+            11 -> "ಕಾರ್ತಿಕ / ಮಾರ್ಗಶಿರ ಮಾಸ"
+            12 -> "ಮಾರ್ಗಶಿರ / ಪುಷ್ಯ ಮಾಸ"
+            else -> ""
+        }
+        return "$samvatsara • $masa"
+    }
+
+    fun getKannadaWeekdayShort(day: DayOfWeek): String = when (day) {
+        DayOfWeek.SUNDAY -> "ಭಾ"
+        DayOfWeek.MONDAY -> "ಸೋ"
+        DayOfWeek.TUESDAY -> "ಮಂ"
+        DayOfWeek.WEDNESDAY -> "ಬು"
+        DayOfWeek.THURSDAY -> "ಗು"
+        DayOfWeek.FRIDAY -> "ಶು"
+        DayOfWeek.SATURDAY -> "ಶ"
+    }
+
+    fun getKannadaWeekdayFull(day: DayOfWeek): String = when (day) {
+        DayOfWeek.SUNDAY -> "ಭಾನುವಾರ"
+        DayOfWeek.MONDAY -> "ಸೋಮವಾರ"
+        DayOfWeek.TUESDAY -> "ಮಂಗಳವಾರ"
+        DayOfWeek.WEDNESDAY -> "ಬುಧವಾರ"
+        DayOfWeek.THURSDAY -> "ಗುರುವಾರ"
+        DayOfWeek.FRIDAY -> "ಶುಕ್ರವಾರ"
+        DayOfWeek.SATURDAY -> "ಶನಿವಾರ"
+    }
+
+    fun getKannadaMonthShort(monthValue: Int): String = when (monthValue) {
+        1 -> "ಜನ"
+        2 -> "ಫೆಬ್ರ"
+        3 -> "ಮಾರ್ಚ್"
+        4 -> "ಏಪ್ರಿ"
+        5 -> "ಮೇ"
+        6 -> "ಜೂನ್"
+        7 -> "ಜುಲೈ"
+        8 -> "ಆಗ"
+        9 -> "ಸೆಪ್ಟೆಂ"
+        10 -> "ಅಕ್ಟೋ"
+        11 -> "ನವೆಂ"
+        12 -> "ಡಿಸೆಂ"
+        else -> ""
+    }
+
+    fun formatKannadaDate(date: LocalDate): String {
+        return "${getKannadaWeekdayFull(date.dayOfWeek)}, ${getKannadaMonthShort(date.monthValue)} ${toKannadaDigits(date.dayOfMonth)}"
+    }
+
+    /**
+     * Computes approximate Chandramana Paksha & Tithi label for quick Panchanga reference.
+     */
+    fun getPanchangaTithi(date: LocalDate): String {
+        val refNewMoon = LocalDate.of(2026, 12, 9) // Margashira Amavasya reference
+        val daysSince = ChronoUnit.DAYS.between(refNewMoon, date)
+        val lunarDay = (((daysSince % 29.530588).let { if (it < 0) it + 29.530588 else it }).toInt() % 30) + 1
+        val paksha = if (lunarDay <= 15) "ಶುಕ್ಲ ಪಕ್ಷ" else "ಕೃಷ್ಣ ಪಕ್ಷ"
+        val tithiIndex = if (lunarDay <= 15) lunarDay else lunarDay - 15
+        val tithiName = when (tithiIndex) {
+            1 -> "ಪಾಡ್ಯ"
+            2 -> "ಬಿದಿಗೆ"
+            3 -> "ತದಿಗೆ"
+            4 -> "ಚೌತಿ"
+            5 -> "ಪಂಚಮಿ"
+            6 -> "ಷಷ್ಠಿ"
+            7 -> "ಸಪ್ತಮಿ"
+            8 -> "ಅಷ್ಟಮಿ"
+            9 -> "ನವಮಿ"
+            10 -> "ದಶಮಿ"
+            11 -> "ಏಕಾದಶಿ"
+            12 -> "ದ್ವಾದಶಿ"
+            13 -> "ತ್ರಯೋದಶಿ"
+            14 -> "ಚತುರ್ದಶಿ"
+            15 -> if (lunarDay == 15) "ಹುಣ್ಣಿಮೆ (ಪೌರ್ಣಮಿ)" else "ಅಮಾವಾಸ್ಯೆ"
+            else -> "ಪಾಡ್ಯ"
+        }
+        return "$paksha • $tithiName"
+    }
+
+    fun localizeHoliday(holiday: HolidayInfo): KannadaHolidayText {
+        return when {
+            holiday.title.contains("New Year") -> KannadaHolidayText(
+                "ಹೊಸ ವರ್ಷದ ದಿನ (New Year's Day)",
+                "ಸಾರ್ವಜನಿಕ ರಜೆ",
+                "ಗ್ರೆಗೋರಿಯನ್ ಕ್ಯಾಲೆಂಡರ್ ವರ್ಷದ ಮೊದಲ ದಿನವನ್ನು ಮತ್ತು ಹೊಸ ಆರಂಭವನ್ನು ಸೂಚಿಸುತ್ತದೆ.",
+                "ಕುಟುಂಬದವರೊಂದಿಗೆ ಶುಭಾಶಯ ವಿನಿಮಯ ಮತ್ತು ಹೊಸ ಸಂಕಲ್ಪಗಳೊಂದಿಗೆ ಆಚರಿಸಲಾಗುತ್ತದೆ."
+            )
+            holiday.title.contains("Sankranti") -> KannadaHolidayText(
+                "ಮಕರ ಸಂಕ್ರಾಂತಿ / ಸುಗ್ಗಿ ಹಬ್ಬ",
+                "ಕರ್ನಾಟಕ ಸುಗ್ಗಿ ಹಬ್ಬ",
+                "ಸೂರ್ಯನು ಮಕರ ರಾಶಿಗೆ ಪ್ರವೇಶಿಸುವ ಉತ್ತರಾಯಣ ಪುಣ್ಯಕಾಲ ಮತ್ತು ರೈತರ ಸುಗ್ಗಿಯ ಸಂಭ್ರಮದ ಹಬ್ಬ.",
+                "ಎಳ್ಳು-ಬೆಲ್ಲ ಹಂಚುವುದು, ಕಬ್ಬು ಸವಿಯುವುದು ಮತ್ತು ಗಾಳಿಪಟ ಹಾರಿಸುವುದು ಈ ಹಬ್ಬದ ವಿಶೇಷ."
+            )
+            holiday.title.contains("Republic Day") -> KannadaHolidayText(
+                "ಗಣರಾಜ್ಯೋತ್ಸವ (Republic Day)",
+                "ರಾಷ್ಟ್ರೀಯ ಹಬ್ಬ",
+                "೧೯೫೦ ಜನವರಿ ೨೬ ರಂದು ಭಾರತದ ಸಂವಿಧಾನ ಜಾರಿಗೆ ಬಂದ ಐತಿಹಾಸಿಕ ದಿನದ ಸ್ಮರಣೆ.",
+                "ಧ್ವಜಾರೋಹಣ, ಸಂವಿಧಾನ ಗೌರವ ಮತ್ತು ಸಾಂಸ್ಕೃತಿಕ ಕಾರ್ಯಕ್ರಮಗಳೊಂದಿಗೆ ಆಚರಿಸಲಾಗುತ್ತದೆ."
+            )
+            holiday.title.contains("Ambedkar") -> KannadaHolidayText(
+                "ಡಾ. ಬಿ. ಆರ್. ಅಂಬೇಡ್ಕರ್ ಜಯಂತಿ",
+                "ರಾಷ್ಟ್ರೀಯ ಸ್ಮರಣಾರ್ಥ ದಿನ",
+                "ಭಾರತ ಸಂವಿಧಾನದ ಶಿಲ್ಪಿ ಹಾಗೂ ಸಮಾಜ ಸುಧಾರಕ ಡಾ. ಬಾಬಾಸಾಹೇಬ್ ಅಂಬೇಡ್ಕರ್ ಅವರ ಜನ್ಮದಿನ.",
+                "ಸಂವಿಧಾನದ ಮೌಲ್ಯಗಳು, ಸಮಾನತೆ ಮತ್ತು ಸಾಮಾಜಿಕ ನ್ಯಾಯದ ಕುರಿತು ವಿಚಾರ ಸಂಕಿರಣಗಳು."
+            )
+            holiday.title.contains("May Day") -> KannadaHolidayText(
+                "ಕಾರ್ಮಿಕರ ದಿನಾಚರಣೆ (May Day)",
+                "ಸಾರ್ವಜನಿಕ ರಜೆ",
+                "ವಿಶ್ವದಾದ್ಯಂತ ಕಾರ್ಮಿಕರ ಶ್ರಮ, ಹಕ್ಕುಗಳು ಮತ್ತು ಕೊಡುಗೆಗಳನ್ನು ಗೌರವಿಸುವ ದಿನ.",
+                "ಕಾರ್ಮಿಕ ಕಲ್ಯಾಣ ಕಾರ್ಯಕ್ರಮಗಳು ಮತ್ತು ಸೌಹಾರ್ದ ಕೂಟಗಳನ್ನು ಆಯೋಜಿಸಲಾಗುತ್ತದೆ."
+            )
+            holiday.title.contains("Independence Day") -> KannadaHolidayText(
+                "ಸ್ವಾತಂತ್ರ್ಯ ದಿನಾಚರಣೆ",
+                "ರಾಷ್ಟ್ರೀಯ ಹಬ್ಬ",
+                "೧೯೪೭ ಆಗಸ್ಟ್ ೧೫ ರಂದು ಭಾರತವು ಬ್ರಿಟಿಷ್ ಆಳ್ವಿಕೆಯಿಂದ ಸ್ವಾತಂತ್ರ್ಯ ಪಡೆದ ಸುದಿನ.",
+                "ತ್ರಿವರ್ಣ ಧ್ವಜಾರೋಹಣ, ದೇಶಭಕ್ತಿ ಗೀತೆಗಳು ಮತ್ತು ಸ್ವಾತಂತ್ರ್ಯ ಹೋರಾಟಗಾರರಿಗೆ ನಮನ."
+            )
+            holiday.title.contains("Gandhi Jayanti") -> KannadaHolidayText(
+                "ಗಾಂಧಿ ಜಯಂತಿ",
+                "ರಾಷ್ಟ್ರೀಯ ಹಬ್ಬ",
+                "ರಾಷ್ಟ್ರಪಿತ ಮಹಾತ್ಮ ಗಾಂಧೀಜಿಯವರ ಜನ್ಮದಿನ ಹಾಗೂ ಅಂತರರಾಷ್ಟ್ರೀಯ ಅಹಿಂಸಾ ದಿನ.",
+                "ಸರ್ವಧರ್ಮ ಪ್ರಾರ್ಥನೆ, ಸ್ವಚ್ಛತಾ ಅಭಿಯಾನ ಮತ್ತು ಅಹಿಂಸಾ ತತ್ವಗಳ ಸ್ಮರಣೆ."
+            )
+            holiday.title.contains("Rajyotsava") -> KannadaHolidayText(
+                "ಕನ್ನಡ ರಾಜ್ಯೋತ್ಸವ",
+                "ಕರ್ನಾಟಕ ರಾಜ್ಯೋತ್ಸವ ರಜೆ",
+                "೧೯೫೬ ನವೆಂಬರ್ ೧ ರಂದು ಕನ್ನಡ ಮಾತನಾಡುವ ಪ್ರದೇಶಗಳೆಲ್ಲವೂ ಒಗ್ಗೂಡಿ ಕರ್ನಾಟಕ ರಾಜ್ಯ ಉದಯವಾದ ದಿನ.",
+                "ಹಳದಿ-ಕೆಂಪು ಕನ್ನಡ ಧ್ವಜಾರೋಹಣ, ನಾಡಗೀತೆ ಗಾಯನ ಮತ್ತು ರಾಜ್ಯೋತ್ಸವ ಪ್ರಶಸ್ತಿ ಪ್ರದಾನ."
+            )
+            holiday.title.contains("Christmas") -> KannadaHolidayText(
+                "ಕ್ರಿಸ್‌ಮಸ್ ಹಬ್ಬ (Christmas Day)",
+                "ರಾಷ್ಟ್ರೀಯ ರಜೆ",
+                "ಶಾಂತಿ, ಕರುಣೆ ಮತ್ತು ಪ್ರೀತಿಯ ಸಂದೇಶ ಸಾರಿದ ಯೇಸುಕ್ರಿಸ್ತರ ಜನ್ಮದಿನದ ಆಚರಣೆ.",
+                "ಚರ್ಚ್‌ಗಳಲ್ಲಿ ವಿಶೇಷ ಪ್ರಾರ್ಥನೆ, ನಕ್ಷತ್ರ ದೀಪಾಲಂಕಾರ ಮತ್ತು ಕೇಕ್ ಹಂಚಿ ಸಂಭ್ರಮಿಸಲಾಗುತ್ತದೆ."
+            )
+            holiday.title.contains("Kisan Diwas") -> KannadaHolidayText(
+                "ರೈತರ ದಿನಾಚರಣೆ (Kisan Diwas)",
+                "ವಿಶೇಷ ದಿನಾಚರಣೆ",
+                "ದೇಶದ ಅನ್ನದಾತರಾದ ರೈತರ ಶ್ರಮವನ್ನು ಗೌರವಿಸುವ ದಿನ ಹಾಗೂ ಮಾಜಿ ಪ್ರಧಾನಿ ಚೌಧರಿ ಚರಣ್ ಸಿಂಗ್ ಅವರ ಜನ್ಮದಿನ.",
+                "ಕೃಷಿ ಮೇಳಗಳು, ರೈತ ಕಾರ್ಯಾಗಾರಗಳು ಮತ್ತು ಪ್ರಗತಿಪರ ರೈತರಿಗೆ ಸನ್ಮಾನ."
+            )
+            holiday.title.contains("Shivaratri") -> KannadaHolidayText(
+                "ಮಹಾ ಶಿವರಾತ್ರಿ",
+                "ಧಾರ್ಮಿಕ ಹಬ್ಬ",
+                "ಅಜ್ಞಾನದ ಕತ್ತಲೆಯನ್ನು ಕಳೆದು ಆತ್ಮಜ್ಞಾನವನ್ನು ಬೆಳಗಿಸುವ ಶಿವನ ಆರಾಧನೆಯ ಪವಿತ್ರ ರಾತ್ರಿ.",
+                "ಉಪವಾಸ, ಬಿಲ್ವಪತ್ರೆ ಅರ್ಪಣೆ, ಶಿವನಾಮ ಸ್ಮರಣೆ ಮತ್ತು ರಾತ್ರಿ ಜಾಗರಣೆ."
+            )
+            holiday.title.contains("Holi") -> KannadaHolidayText(
+                "ಹೋಳಿ ಹಬ್ಬ (ಕಾಮನ ಹಬ್ಬ)",
+                "ವಸಂತ ಋತುವಿನ ಹಬ್ಬ",
+                "ವಸಂತ ಋತುವಿನ ಆಗಮನ ಮತ್ತು ಕೆಡುಕಿನ ಮೇಲೆ ಒಳಿತಿನ ವಿಜಯವನ್ನು ಸಾರುವ ಬಣ್ಣಗಳ ಹಬ್ಬ.",
+                "ಕಾಮದಹನ, ನೈಸರ್ಗಿಕ ಬಣ್ಣಗಳ ಓಕುಳಿ ಮತ್ತು ಸಿಹಿ ಹಂಚುವ ಸಂಭ್ರಮ."
+            )
+            holiday.title.contains("Ugadi") -> KannadaHolidayText(
+                "ಯುಗಾದಿ ಹಬ್ಬ (ಚಾಂದ್ರಮಾನ ಯುಗಾದಿ)",
+                "ಕರ್ನಾಟಕ ರಾಜ್ಯ ರಜೆ",
+                "ಕರ್ನಾಟಕ, ಆಂಧ್ರ ಮತ್ತು ತೆಲಂಗಾಣಗಳಲ್ಲಿ ಚಾಂದ್ರಮಾನ ಹೊಸ ವರ್ಷದ ಮೊದಲ ದಿನ.",
+                "ಸುಖ-ದುಃಖಗಳನ್ನು ಸಮಾನವಾಗಿ ಸ್ವೀಕರಿಸುವ ಸಂಕೇತವಾಗಿ ಬೇವು-ಬೆಲ್ಲ ಸವಿಯುವುದು ಮತ್ತು ಪಂಚಾಂಗ ಶ್ರವಣ."
+            )
+            holiday.title.contains("Basava Jayanti") -> KannadaHolidayText(
+                "ಬಸವ ಜಯಂತಿ",
+                "ಕರ್ನಾಟಕ ರಾಜ್ಯ ರಜೆ",
+                "೧೨ನೇ ಶತಮಾನದ ಕ್ರಾಂತಿಕಾರಿ ಸಮಾಜ ಸುಧಾರಕ, ಕಾಯಕ ಮತ್ತು ದಾಸೋಹ ತತ್ವಗಳ ಹರಿಕಾರ ವಿಶ್ವಗುರು ಬಸವಣ್ಣನವರ ಜಯಂತಿ.",
+                "ವಚನ ಗಾಯನ, ಅನುಭವ ಮಂಟಪದ ತತ್ವ ಚಿಂತನೆ ಮತ್ತು ಸಾಮೂಹಿಕ ದಾಸೋಹ."
+            )
+            holiday.title.contains("Ganesh") -> KannadaHolidayText(
+                "ವರಸಿದ್ಧಿ ವಿನಾಯಕ ವ್ರತ (ಗಣೇಶ ಚತುರ್ಥಿ)",
+                "ಧಾರ್ಮಿಕ ಹಬ್ಬ",
+                "ವಿಘ್ನ ನಿವಾರಕ ಹಾಗೂ ವಿದ್ಯೆ-ಬುದ್ಧಿಯ ಅಧಿದೇವತೆ ಶ್ರೀ ಗಣೇಶನ ಜನ್ಮದಿನ.",
+                "ಮಣ್ಣಿನ ಗಣಪತಿ ಪ್ರತಿಷ್ಠಾಪನೆ, ಮೋದಕ-ಕಡುಬು ನೈವೇದ್ಯ ಮತ್ತು ಸಾಂಸ್ಕೃತಿಕ ಕಾರ್ಯಕ್ರಮಗಳು."
+            )
+            holiday.title.contains("Dasara") -> KannadaHolidayText(
+                "ವಿಜಯದಶಮಿ (ಮೈಸೂರು ದಸರಾ)",
+                "ನಾಡಹಬ್ಬ / ರಾಜ್ಯ ರಜೆ",
+                "ದುಷ್ಟಶಕ್ತಿಗಳ ಸಂಹಾರ ಮತ್ತು ಧರ್ಮದ ವಿಜಯದ ಸಂಕೇತ; ಕರ್ನಾಟಕದ ಹೆಮ್ಮೆಯ ನಾಡಹಬ್ಬ.",
+                "ಮೈಸೂರು ಜಂಬೂಸವಾರಿ, ಆಯುಧ ಪೂಜೆ ಮತ್ತು ಬನ್ನಿ ಎಲೆ ವಿನಿಮಯ."
+            )
+            holiday.title.contains("Deepavali") -> KannadaHolidayText(
+                "ನರಕ ಚತುರ್ದಶಿ / ದೀಪಾವಳಿ",
+                "ರಾಷ್ಟ್ರೀಯ ಬೆಳಕಿನ ಹಬ್ಬ",
+                "ಕತ್ತಲೆಯಿಂದ ಬೆಳಕಿನೆಡೆಗೆ ಮತ್ತು ಅಜ್ಞಾನದಿಂದ ಜ್ಞಾನದೆಡೆಗೆ ಕೊಂಡೊಯ್ಯುವ ದೀಪಗಳ ಹಬ್ಬ.",
+                "ಮಣ್ಣಿನ ಹಣತೆಗಳನ್ನು ಬೆಳಗುವುದು, ರಂಗೋಲಿ, ಅಭ್ಯಂಜನ ಸ್ನಾನ ಮತ್ತು ಸಿಹಿ ಹಂಚುವುದು."
+            )
+            else -> KannadaHolidayText(
+                holiday.title,
+                holiday.type,
+                holiday.importance,
+                holiday.tradition
+            )
+        }
+    }
+}
+
+
 data class CalendarEvent(
     val id: Long,
     val date: LocalDate,
@@ -542,6 +786,7 @@ data class AppSettingsState(
     val eventsFromGmail: Boolean = true,
     val timeFeedbackEnabled: Boolean = true,
     val showHolidayDescriptions: Boolean = true,
+    val kannadaModeEnabled: Boolean = false,
     val layerVisibility: Map<CalendarLayer, Boolean> = CalendarLayer.entries.associateWith { true },
     val layerColors: Map<CalendarLayer, Color> = CalendarLayer.entries.associateWith { it.defaultColor }
 )
@@ -604,6 +849,7 @@ object AppStorage {
                 eventsFromGmail = obj.optBoolean("eventsFromGmail", true),
                 timeFeedbackEnabled = obj.optBoolean("timeFeedbackEnabled", true),
                 showHolidayDescriptions = obj.optBoolean("showHolidayDescriptions", true),
+                kannadaModeEnabled = obj.optBoolean("kannadaModeEnabled", false),
                 layerVisibility = visibility,
                 layerColors = colors
             )
@@ -624,6 +870,7 @@ object AppStorage {
             put("eventsFromGmail", state.eventsFromGmail)
             put("timeFeedbackEnabled", state.timeFeedbackEnabled)
             put("showHolidayDescriptions", state.showHolidayDescriptions)
+            put("kannadaModeEnabled", state.kannadaModeEnabled)
             put("layerVisibility", JSONObject().apply {
                 state.layerVisibility.forEach { (k, v) -> put(k.key, v) }
             })
@@ -955,7 +1202,11 @@ fun Md3CalendarRoot(
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
-                                                        text = currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                                                        text = if (settings.kannadaModeEnabled) {
+                                                            KannadaCalendarHelper.getKannadaMonthYear(currentMonth)
+                                                        } else {
+                                                            currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                                                        },
                                                         style = MaterialTheme.typography.titleLarge,
                                                         fontWeight = FontWeight.Bold,
                                                         maxLines = 1
@@ -971,11 +1222,17 @@ fun Md3CalendarRoot(
                                                         (settings.layerVisibility[it.layer] ?: true)
                                                 }
                                                 Text(
-                                                    text = if (totalToday == 0) "All caught up today"
-                                                    else "$totalToday pending today",
+                                                    text = if (settings.kannadaModeEnabled) {
+                                                        KannadaCalendarHelper.getKannadaMasaBanner(currentMonth)
+                                                    } else if (totalToday == 0) {
+                                                        "All caught up today"
+                                                    } else {
+                                                        "$totalToday pending today"
+                                                    },
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -1002,6 +1259,22 @@ fun Md3CalendarRoot(
                                                     Text("Today", style = MaterialTheme.typography.labelMedium)
                                                 }
                                             }
+                                            FilterChip(
+                                                selected = settings.kannadaModeEnabled,
+                                                onClick = {
+                                                    onUpdateSettings(
+                                                        settings.copy(kannadaModeEnabled = !settings.kannadaModeEnabled)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = if (settings.kannadaModeEnabled) "ಕನ್ನಡ" else "ಕ",
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                },
+                                                modifier = Modifier.height(32.dp)
+                                            )
                                             IconButton(onClick = { searchActive = true }) {
                                                 Icon(Icons.Default.Search, contentDescription = "Search")
                                             }
@@ -1101,15 +1374,27 @@ fun Md3CalendarRoot(
 
                                         Text(
                                             text = when (effectiveView) {
-                                                CalendarViewMode.MONTH -> currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                                                CalendarViewMode.MONTH -> if (settings.kannadaModeEnabled) {
+                                                    KannadaCalendarHelper.getKannadaMonthYear(currentMonth)
+                                                } else {
+                                                    currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                                                }
                                                 CalendarViewMode.WEEK -> {
                                                     val ws = getWeekStart(selectedDate, settings.weekStartDay)
                                                     val we = ws.plusDays(6)
-                                                    "${ws.format(DateTimeFormatter.ofPattern("MMM d"))} – ${we.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                    if (settings.kannadaModeEnabled) {
+                                                        "${KannadaCalendarHelper.getKannadaMonthShort(ws.monthValue)} ${KannadaCalendarHelper.toKannadaDigits(ws.dayOfMonth)} – ${KannadaCalendarHelper.getKannadaMonthShort(we.monthValue)} ${KannadaCalendarHelper.toKannadaDigits(we.dayOfMonth)}"
+                                                    } else {
+                                                        "${ws.format(DateTimeFormatter.ofPattern("MMM d"))} – ${we.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                    }
                                                 }
                                                 CalendarViewMode.THREE_DAYS -> {
                                                     val end3 = selectedDate.plusDays(2)
-                                                    "${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))} – ${end3.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                    if (settings.kannadaModeEnabled) {
+                                                        "${KannadaCalendarHelper.getKannadaMonthShort(selectedDate.monthValue)} ${KannadaCalendarHelper.toKannadaDigits(selectedDate.dayOfMonth)} – ${KannadaCalendarHelper.getKannadaMonthShort(end3.monthValue)} ${KannadaCalendarHelper.toKannadaDigits(end3.dayOfMonth)}"
+                                                    } else {
+                                                        "${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))} – ${end3.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                    }
                                                 }
                                                 else -> ""
                                             },
@@ -1156,7 +1441,11 @@ fun Md3CalendarRoot(
                                                 }
                                                 orderedDays.forEach { day ->
                                                     Text(
-                                                        text = day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                                                        text = if (settings.kannadaModeEnabled) {
+                                                            KannadaCalendarHelper.getKannadaWeekdayShort(day)
+                                                        } else {
+                                                            day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                                                        },
                                                         modifier = Modifier.weight(1f),
                                                         textAlign = TextAlign.Center,
                                                         style = MaterialTheme.typography.labelMedium,
@@ -1210,6 +1499,7 @@ fun Md3CalendarRoot(
                                                                         holiday = if (holidaysEnabled) HolidayRepository.getHoliday(date) else null,
                                                                         dayEvents = visibleEvents.filter { it.date == date },
                                                                         layerColors = settings.layerColors,
+                                                                        kannadaMode = settings.kannadaModeEnabled,
                                                                         onClick = { selectedDate = date },
                                                                         modifier = Modifier.weight(1f)
                                                                     )
@@ -1245,6 +1535,7 @@ fun Md3CalendarRoot(
                                                             holiday = if (holidaysEnabled) HolidayRepository.getHoliday(date) else null,
                                                             dayEvents = visibleEvents.filter { it.date == date },
                                                             layerColors = settings.layerColors,
+                                                            kannadaMode = settings.kannadaModeEnabled,
                                                             onClick = {
                                                                 selectedDate = date
                                                                 currentMonth = YearMonth.from(date)
@@ -1321,6 +1612,7 @@ fun Md3CalendarRoot(
                                 HolidaySymbolCard(
                                     holiday = holiday,
                                     showDescription = settings.showHolidayDescriptions,
+                                    kannadaMode = settings.kannadaModeEnabled,
                                     onToggleDescription = {
                                         onUpdateSettings(
                                             settings.copy(showHolidayDescriptions = !settings.showHolidayDescriptions)
@@ -1357,10 +1649,11 @@ fun Md3CalendarRoot(
                         }
 
                         val sectionHeader = when {
-                            searchActive && searchQuery.isBlank() -> "All Events (${displayedEvents.size})"
-                            searchActive -> "Matches (${displayedEvents.size})"
-                            effectiveView == CalendarViewMode.SCHEDULE -> "Schedule (${displayedEvents.size})"
-                            effectiveView == CalendarViewMode.THREE_DAYS -> "3-Day Agenda"
+                            searchActive && searchQuery.isBlank() -> if (settings.kannadaModeEnabled) "ಎಲ್ಲಾ ಕಾರ್ಯಕ್ರಮಗಳು (${KannadaCalendarHelper.toKannadaDigits(displayedEvents.size)})" else "All Events (${displayedEvents.size})"
+                            searchActive -> if (settings.kannadaModeEnabled) "ಹುಡುಕಾಟ ಫಲಿತಾಂಶ (${KannadaCalendarHelper.toKannadaDigits(displayedEvents.size)})" else "Matches (${displayedEvents.size})"
+                            effectiveView == CalendarViewMode.SCHEDULE -> if (settings.kannadaModeEnabled) "ವೇಳಾಪಟ್ಟಿ (${KannadaCalendarHelper.toKannadaDigits(displayedEvents.size)})" else "Schedule (${displayedEvents.size})"
+                            effectiveView == CalendarViewMode.THREE_DAYS -> if (settings.kannadaModeEnabled) "೩-ದಿನಗಳ ಪಟ್ಟಿ" else "3-Day Agenda"
+                            settings.kannadaModeEnabled -> "${KannadaCalendarHelper.formatKannadaDate(selectedDate)} • ${KannadaCalendarHelper.getPanchangaTithi(selectedDate)}"
                             else -> "$relativeLabel, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
                         }
 
@@ -2217,6 +2510,25 @@ fun CalendarSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Kannada Calendar (ಕನ್ನಡ ಕ್ಯಾಲೆಂಡರ್)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Show Kannada numerals, Masa, Tithi & bilingual holidays",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.kannadaModeEnabled,
+                            onCheckedChange = { onUpdateSettings(settings.copy(kannadaModeEnabled = it)) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Timer chime & strong vibration", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "Smooth harmonic chime + haptics on timer & clock dial",
@@ -2883,7 +3195,8 @@ object HolidayTtsManager {
     fun speakNextRandomVoice(
         context: Context,
         holiday: HolidayInfo,
-        includeDescription: Boolean
+        includeDescription: Boolean,
+        kannadaMode: Boolean = false
     ) {
         if (engine == null) warmUp(context)
         val t = engine ?: return
@@ -2920,20 +3233,30 @@ object HolidayTtsManager {
         currentSessionToken = token
         isSpeakingState = true
 
+        // Switch TTS locale between Kannada (kn-IN) and default English
+        val targetLocale = if (kannadaMode) Locale("kn", "IN") else Locale.getDefault()
+        if (t.isLanguageAvailable(targetLocale) >= TextToSpeech.LANG_AVAILABLE) {
+            t.language = targetLocale
+        } else {
+            t.language = Locale.getDefault()
+        }
+
+        val localized = if (kannadaMode) KannadaCalendarHelper.localizeHoliday(holiday) else null
+
         // Chunked streaming: speak short title immediately (QUEUE_FLUSH) for zero-delay start,
         // then stream remaining clauses seamlessly (QUEUE_ADD)
-        val chunks = if (includeDescription) {
-            listOf(
-                "${holiday.title}.",
-                "${holiday.type}.",
-                holiday.importance,
-                holiday.tradition
-            )
+        val chunks = if (localized != null) {
+            if (includeDescription) {
+                listOf(localized.title, localized.type, localized.importance, localized.tradition)
+            } else {
+                listOf(localized.title, localized.type)
+            }
         } else {
-            listOf(
-                "${holiday.title}.",
-                "${holiday.type}."
-            )
+            if (includeDescription) {
+                listOf("${holiday.title}.", "${holiday.type}.", holiday.importance, holiday.tradition)
+            } else {
+                listOf("${holiday.title}.", "${holiday.type}.")
+            }
         }
 
         chunks.forEachIndexed { index, text ->
@@ -2954,6 +3277,7 @@ object HolidayTtsManager {
 fun HolidaySymbolCard(
     holiday: HolidayInfo,
     showDescription: Boolean,
+    kannadaMode: Boolean = false,
     onToggleDescription: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -3127,8 +3451,11 @@ fun HolidaySymbolCard(
                             .weight(1f)
                             .padding(end = 6.dp)
                     ) {
+                        val localizedHoliday = remember(holiday, kannadaMode) {
+                            if (kannadaMode) KannadaCalendarHelper.localizeHoliday(holiday) else null
+                        }
                         Text(
-                            text = holiday.title,
+                            text = localizedHoliday?.title ?: holiday.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -3139,7 +3466,7 @@ fun HolidaySymbolCard(
                             color = adaptiveAccent.copy(alpha = 0.18f)
                         ) {
                             Text(
-                                text = holiday.type,
+                                text = localizedHoliday?.type ?: holiday.type,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = adaptiveAccent,
@@ -3177,7 +3504,8 @@ fun HolidaySymbolCard(
                                         HolidayTtsManager.speakNextRandomVoice(
                                             context = context,
                                             holiday = holiday,
-                                            includeDescription = showDescription
+                                            includeDescription = showDescription,
+                                            kannadaMode = kannadaMode
                                         )
                                     }
                                 )
@@ -3296,11 +3624,14 @@ fun HolidaySymbolCard(
                 }
 
                 if (showDescription) {
+                    val localizedDesc = remember(holiday, kannadaMode) {
+                        if (kannadaMode) KannadaCalendarHelper.localizeHoliday(holiday) else null
+                    }
                     Column(
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
                         Text(
-                            text = holiday.importance,
+                            text = localizedDesc?.importance ?: holiday.importance,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.94f)
                         )
@@ -3318,7 +3649,7 @@ fun HolidaySymbolCard(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = holiday.tradition,
+                                text = localizedDesc?.tradition ?: holiday.tradition,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.88f)
@@ -3339,6 +3670,7 @@ fun DayCell(
     holiday: HolidayInfo?,
     dayEvents: List<CalendarEvent>,
     layerColors: Map<CalendarLayer, Color>,
+    kannadaMode: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -3447,7 +3779,7 @@ fun DayCell(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = date.dayOfMonth.toString(),
+                    text = if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(date.dayOfMonth) else date.dayOfMonth.toString(),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (isSelected || isToday || isHoliday) FontWeight.Bold else FontWeight.Normal,
                     color = when {
