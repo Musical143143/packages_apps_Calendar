@@ -1822,50 +1822,17 @@ fun Md3CalendarRoot(
                             else -> "$relativeLabel, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = sectionHeader,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                onClick = { showAccountSwitcherDialog = true },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.wrapContentWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
-                                ) {
-                                    GoogleAccountAvatar(
-                                        accountEmail = settings.activeAccount,
-                                        customPhotoPath = settings.avatarPhotoPath,
-                                        size = 22.dp,
-                                        showCornerBadge = false
-                                    )
-                                    Text(
-                                        text = settings.activeAccount.substringBefore("@"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 96.dp)
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = sectionHeader,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        )
 
                         Spacer(modifier = Modifier.height(8.dp))
 
@@ -3528,6 +3495,388 @@ private fun resolvePanchangaVisual(panchanga: DailyPanchangaInfo, darkTheme: Boo
             badgeSymbol = "🌘",
             accentColor = if (darkTheme) Color(0xFF80DEEA) else Color(0xFF00838F)
         )
+    }
+}
+
+
+data class PrajavaniQuoteData(
+    val quoteText: String,
+    val author: String,
+    val sourceLabel: String,
+    val isLiveFetched: Boolean
+)
+
+object PrajavaniQuoteRepository {
+    private const val PREFS_NAME = "prajavani_daily_quotes_cache"
+
+    private val curatedKannadaQuotes = listOf(
+        PrajavaniQuoteData(
+            quoteText = "ಬದುಕು ಜಟಕಾಬಂಡಿ, ವಿಧಿ ಅದರ ಸಾಹೇಬ; ಕುದುರೆ ನೀನ್, ಅವನು ಪೇಳ್ದಂತೆ ಪಯಣಿಗರು.",
+            author = "ಡಿ. ವಿ. ಗುಂಡಪ್ಪ (ಮಂಕುತಿಮ್ಮನ ಕಗ್ಗ)",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ಓ ನನ್ನ ಚೇತನ, ಆಗು ನೀ ಅನಿಕೇತನ; ಎಲ್ಲಿಯೂ ನಿಲ್ಲದಿರು, ಮನೆಯನೆಂದೂ ಕಟ್ಟದಿರು.",
+            author = "ರಾಷ್ಟ್ರಕವಿ ಕುವೆಂಪು",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ಕಾಯಕವೇ ಕೈಲಾಸ; ಸತ್ಯವ ನುಡಿಯುವುದೇ ದೇವಲೋಕ.",
+            author = "ವಿಶ್ವಗುರು ಬಸವಣ್ಣ",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ನಾನು ಬಡವಿ ಆತ ಬಡವ ಒಲವೆ ನಮ್ಮ ಬದುಕು; ಬಳಸಿಕೊಂಡೆವದನೆ ನಾವು ಅದಕು ಇದಕು ಎದಕು.",
+            author = "ದ. ರಾ. ಬೇಂದ್ರೆ",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ಸೋಲು ಗೆಲುವಿನ ಮೊದಲ ಮೆಟ್ಟಿಲು; ಪ್ರಯತ್ನ ನಿರಂತರವಾಗಿದ್ದರೆ ಯಶಸ್ಸು ಖಚಿತ.",
+            author = "ಡಾ. ಶಿವರಾಮ ಕಾರಂತ",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ಪ್ರಕೃತಿಯನ್ನು ಪ್ರೀತಿಸುವವನು ಎಂದಿಗೂ ಒಂಟಿಯಾಗುವುದಿಲ್ಲ.",
+            author = "ಕೆ. ಪಿ. ಪೂರ್ಣಚಂದ್ರ ತೇಜಸ್ವಿ",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        ),
+        PrajavaniQuoteData(
+            quoteText = "ಕಾಲ ಯಾರಿಗೂ ಕಾಯುವುದಿಲ್ಲ; ಇಂದಿನ ಶ್ರಮವೇ ನಾಳೆಯ ಭವಿಷ್ಯವನ್ನು ನಿರ್ಮಿಸುತ್ತದೆ.",
+            author = "ಪ್ರಜಾವಾಣಿ ಸಂಪಾದಕೀಯ ಸಂಗ್ರಹ",
+            sourceLabel = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+            isLiveFetched = false
+        )
+    )
+
+    fun getFallbackForDate(date: LocalDate): PrajavaniQuoteData {
+        val idx = (date.dayOfYear.coerceAtLeast(1) - 1) % curatedKannadaQuotes.size
+        return curatedKannadaQuotes[idx]
+    }
+
+    suspend fun fetchLiveQuote(context: Context, date: LocalDate, forceRefresh: Boolean = false): PrajavaniQuoteData {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val dateKey = date.toString()
+
+            if (!forceRefresh) {
+                val cachedQuote = prefs.getString("quote_$dateKey", null)
+                val cachedAuthor = prefs.getString("author_$dateKey", null)
+                if (!cachedQuote.isNullOrBlank()) {
+                    return@withContext PrajavaniQuoteData(
+                        quoteText = cachedQuote,
+                        author = cachedAuthor ?: "ಪ್ರಜಾವಾಣಿ (Prajavani)",
+                        sourceLabel = "ಪ್ರಜಾವಾಣಿ Live • ನುಡಿಮುತ್ತು",
+                        isLiveFetched = true
+                    )
+                }
+            }
+
+            val endpoints = listOf(
+                "https://www.prajavani.net/",
+                "https://www.prajavani.net/entertainment",
+                "https://www.prajavani.net/editorial"
+            )
+
+            for (urlStr in endpoints) {
+                val parsed = runCatching {
+                    val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 7000
+                        readTimeout = 7000
+                        instanceFollowRedirects = true
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+                        )
+                        setRequestProperty("Accept-Language", "kn-IN,kn;q=0.9,en;q=0.8")
+                    }
+                    if (conn.responseCode in 200..299) {
+                        val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        extractNudimuttuFromHtml(html)
+                    } else null
+                }.getOrNull()
+
+                if (parsed != null) {
+                    prefs.edit()
+                        .putString("quote_$dateKey", parsed.quoteText)
+                        .putString("author_$dateKey", parsed.author)
+                        .apply()
+                    return@withContext parsed
+                }
+            }
+
+            getFallbackForDate(date)
+        }
+    }
+
+    private fun extractNudimuttuFromHtml(html: String): PrajavaniQuoteData? {
+        val nudimuttuRegex = Regex(
+            """ನುಡಿಮುತ್ತು.{0,600}?<[^>]+>([^<]{20,260})</[^>]+>(?:.{0,250}?<[^>]+>([^<]{2,80})</[^>]+>)?""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        val match = nudimuttuRegex.find(html)
+        if (match != null) {
+            val rawQuote = cleanHtmlEntities(match.groupValues[1])
+            val rawAuthor = cleanHtmlEntities(match.groupValues.getOrElse(2) { "" })
+            if (rawQuote.length >= 18 && !rawQuote.contains("http") && !rawQuote.contains("{")) {
+                return PrajavaniQuoteData(
+                    quoteText = rawQuote,
+                    author = if (rawAuthor.length in 2..60 && !rawAuthor.contains("ಪ್ರಜಾವಾಣಿ")) rawAuthor else "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+                    sourceLabel = "ಪ್ರಜಾವಾಣಿ Live • ನುಡಿಮುತ್ತು",
+                    isLiveFetched = true
+                )
+            }
+        }
+
+        val blockquoteRegex = Regex(
+            """<(?:blockquote|p|div)[^>]*class="[^"]*(?:quote|nudimuttu|thought)[^"]*"[^>]*>(.*?)</(?:blockquote|p|div)>""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        val bqMatch = blockquoteRegex.find(html)
+        if (bqMatch != null) {
+            val stripped = cleanHtmlEntities(bqMatch.groupValues[1].replace(Regex("<[^>]+>"), " "))
+            if (stripped.length in 20..260 && stripped.any { it.code in 0x0C80..0x0CFF }) {
+                return PrajavaniQuoteData(
+                    quoteText = stripped,
+                    author = "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು",
+                    sourceLabel = "ಪ್ರಜಾವಾಣಿ Live • ನುಡಿಮುತ್ತು",
+                    isLiveFetched = true
+                )
+            }
+        }
+        return null
+    }
+
+    private fun cleanHtmlEntities(input: String): String {
+        return input
+            .replace("&quot;", "\"")
+            .replace("&#34;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+}
+
+@Composable
+fun PrajavaniDailyQuoteCard(
+    date: LocalDate,
+    kannadaMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var quoteData by remember(date) { mutableStateOf(PrajavaniQuoteRepository.getFallbackForDate(date)) }
+    var isLoading by remember(date) { mutableStateOf(true) }
+
+    LaunchedEffect(date) {
+        isLoading = true
+        quoteData = PrajavaniQuoteRepository.fetchLiveQuote(context, date, forceRefresh = false)
+        isLoading = false
+    }
+
+    val isQuoteSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "prajavani_quote"
+    val isQuotePaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "prajavani_quote"
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(18.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FormatQuote,
+                            contentDescription = "Prajavani Daily Quote",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (kannadaMode) "ಪ್ರಜಾವಾಣಿ ದಿನದ ನುಡಿಮುತ್ತು" else "Prajavani Daily Quote",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (quoteData.isLiveFetched) Color(0xFF2E7D32).copy(alpha = 0.18f)
+                                else MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = if (quoteData.isLiveFetched) "LIVE" else "ಪ್ರಜಾವಾಣಿ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (quoteData.isLiveFetched) Color(0xFF66BB6A)
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = quoteData.sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedVisibility(
+                        visible = isQuoteSpeaking || isQuotePaused,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (isQuoteSpeaking) HolidayTtsManager.pause()
+                                else HolidayTtsManager.resume(context)
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isQuoteSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isQuoteSpeaking) "Pause quote" else "Resume quote",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val quoteHoliday = HolidayInfo(
+                                title = "ಪ್ರಜಾವಾಣಿ ದಿನದ ನುಡಿಮುತ್ತು",
+                                type = quoteData.author,
+                                importance = quoteData.quoteText,
+                                tradition = "",
+                                symbol = HolidaySymbol.HERITAGE_EMBLEM
+                            )
+                            HolidayTtsManager.speakNextRandomVoice(
+                                context = context,
+                                holiday = quoteHoliday,
+                                includeDescription = true,
+                                kannadaMode = true,
+                                sourceId = "prajavani_quote"
+                            )
+                        },
+                        shape = CircleShape,
+                        color = if (isQuoteSpeaking || isQuotePaused) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = "Read quote aloud",
+                                tint = if (isQuoteSpeaking || isQuotePaused) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                isLoading = true
+                                quoteData = PrajavaniQuoteRepository.fetchLiveQuote(context, date, forceRefresh = true)
+                                isLoading = false
+                            }
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh live Prajavani quote",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "“${quoteData.quoteText}”",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = "— ${quoteData.author}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
