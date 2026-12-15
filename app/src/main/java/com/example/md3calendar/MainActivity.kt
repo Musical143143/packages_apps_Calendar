@@ -1,0 +1,3949 @@
+package com.example.md3calendar
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.Month
+import java.time.MonthDay
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.time.temporal.WeekFields
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+object TimeFeedback {
+    private val audioScope = CoroutineScope(Dispatchers.Default)
+
+    private fun getVibrator(context: Context): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    private fun playSmoothSineTone(
+        frequenciesHz: List<Double>,
+        noteDurationMs: Int,
+        volume: Float = 0.28f
+    ) {
+        audioScope.launch {
+            runCatching {
+                val sampleRate = 24000
+                val samplesPerNote = (sampleRate * noteDurationMs) / 1000
+                val totalSamples = samplesPerNote * frequenciesHz.size
+                val buffer = ShortArray(totalSamples)
+
+                frequenciesHz.forEachIndexed { noteIndex, freq ->
+                    val offset = noteIndex * samplesPerNote
+                    for (i in 0 until samplesPerNote) {
+                        val t = i.toDouble() / sampleRate
+                        val progress = i.toDouble() / samplesPerNote
+                        val attack = if (progress < 0.15) {
+                            0.5 * (1.0 - kotlin.math.cos(PI * (progress / 0.15)))
+                        } else 1.0
+                        val decay = exp(-3.8 * progress)
+                        val envelope = attack * decay
+
+                        val wave = sin(2.0 * PI * freq * t) + 0.22 * sin(2.0 * PI * (freq * 2.0) * t)
+                        val sample = (wave * envelope * volume * Short.MAX_VALUE)
+                            .toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        buffer[offset + i] = sample.toShort()
+                    }
+                }
+
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(buffer.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                track.write(buffer, 0, buffer.size)
+                track.play()
+                delay((noteDurationMs * frequenciesHz.size + 40).toLong())
+                track.release()
+            }
+        }
+    }
+
+    fun playTimeDialFeedback(context: Context, enabled: Boolean) {
+        if (!enabled) return
+        val vibrator = getVibrator(context)
+        if (vibrator?.hasVibrator() == true) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(36L, 215))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(36L)
+            }
+        }
+        playSmoothSineTone(frequenciesHz = listOf(480.0), noteDurationMs = 45, volume = 0.22f)
+    }
+
+    fun playTimerSetFeedback(context: Context, enabled: Boolean) {
+        if (!enabled) return
+        val vibrator = getVibrator(context)
+        if (vibrator?.hasVibrator() == true) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val timings = longArrayOf(0L, 55L, 45L, 40L)
+                val amplitudes = intArrayOf(0, 255, 0, 220)
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(longArrayOf(0L, 55L, 45L, 40L), -1)
+            }
+        }
+        playSmoothSineTone(frequenciesHz = listOf(587.33, 880.0), noteDurationMs = 85, volume = 0.30f)
+    }
+}
+
+/**
+ * Multi-color Google "G" vector emblem drawn cleanly on Canvas
+ */
+@Composable
+fun GoogleGLogo(modifier: Modifier = Modifier) {
+    val googleBlue = Color(0xFF4285F4)
+    val googleRed = Color(0xFFEA4335)
+    val googleYellow = Color(0xFFFBBC05)
+    val googleGreen = Color(0xFF34A853)
+
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.20f
+        val diameter = size.minDimension - strokeWidth
+        val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+        val arcSize = Size(diameter, diameter)
+
+        // Top Red arc
+        drawArc(
+            color = googleRed,
+            startAngle = -145f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Left Yellow arc
+        drawArc(
+            color = googleYellow,
+            startAngle = 145f,
+            sweepAngle = 70f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Bottom Green arc
+        drawArc(
+            color = googleGreen,
+            startAngle = 45f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Right Blue arc
+        drawArc(
+            color = googleBlue,
+            startAngle = -5f,
+            sweepAngle = 52f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Horizontal Blue bar of the 'G'
+        val centerY = size.height / 2f
+        drawLine(
+            color = googleBlue,
+            start = Offset(size.width * 0.50f, centerY),
+            end = Offset(size.width - strokeWidth * 0.5f, centerY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Butt
+        )
+    }
+}
+
+/**
+ * Official Google-style Account Avatar:
+ * Shows custom user photo (if picked) or crisp multi-color Google "G" emblem inside a 4-color Google ring.
+ */
+@Composable
+fun GoogleAccountAvatar(
+    accountEmail: String,
+    customPhotoPath: String?,
+    size: Dp = 42.dp,
+    showCornerBadge: Boolean = true
+) {
+    val googleRingBrush = remember {
+        Brush.sweepGradient(
+            listOf(
+                Color(0xFFEA4335),
+                Color(0xFF4285F4),
+                Color(0xFF34A853),
+                Color(0xFFFBBC05),
+                Color(0xFFEA4335)
+            )
+        )
+    }
+
+    val bitmap = remember(customPhotoPath) {
+        if (!customPhotoPath.isNullOrBlank() && File(customPhotoPath).exists()) {
+            runCatching { BitmapFactory.decodeFile(customPhotoPath) }.getOrNull()
+        } else null
+    }
+
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .border(width = 2.dp, brush = googleRingBrush, shape = CircleShape)
+                .padding(3.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Google Profile Photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                GoogleGLogo(
+                    modifier = Modifier.size(size * 0.56f)
+                )
+            }
+        }
+
+        if (showCornerBadge && bitmap != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFE0E0E0), CircleShape)
+                    .padding(2.dp)
+            ) {
+                GoogleGLogo(modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+enum class CalendarLayer(val key: String, val label: String, val defaultColor: Color, val isMoreSection: Boolean = false) {
+    MY_CALENDAR("my_calendar", "My calendar", Color(0xFF4CAF50)),
+    TASKS("tasks", "Tasks", Color(0xFF5C85D6)),
+    FAMILY("family", "Family", Color(0xFFFBC02D)),
+    BIRTHDAYS("birthdays", "Birthdays", Color(0xFF43A047), isMoreSection = true),
+    HOLIDAYS("holidays", "Holidays", Color(0xFF26A69A), isMoreSection = true)
+}
+
+enum class CalendarViewMode(val label: String, val icon: ImageVector) {
+    SCHEDULE("Schedule", Icons.Default.ViewAgenda),
+    DAY("Day", Icons.Default.ViewDay),
+    THREE_DAYS("3 days", Icons.Default.ViewColumn),
+    WEEK("Week", Icons.Default.DateRange),
+    MONTH("Month", Icons.Default.CalendarViewMonth)
+}
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System default"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
+enum class HolidaySymbol(
+    val icon: ImageVector,
+    val accentColor: Color
+) {
+    WHEAT_HARVEST(Icons.Default.Eco, Color(0xFF2E7D32)),
+    PATRIOTIC_FLAG(Icons.Default.Flag, Color(0xFFE65100)),
+    FESTIVE_DIYA(Icons.Default.LocalFireDepartment, Color(0xFFEF6C00)),
+    CHRISTMAS_STAR(Icons.Default.AutoAwesome, Color(0xFFB71C1C)),
+    HERITAGE_EMBLEM(Icons.Default.WorkspacePremium, Color(0xFF6A1B9A)),
+    NEW_YEAR_SPARK(Icons.Default.Celebration, Color(0xFF00838F))
+}
+
+data class HolidayInfo(
+    val title: String,
+    val type: String,
+    val importance: String,
+    val tradition: String,
+    val symbol: HolidaySymbol
+)
+
+object HolidayRepository {
+    private val fixedHolidays: Map<MonthDay, HolidayInfo> = mapOf(
+        MonthDay.of(1, 1) to HolidayInfo(
+            title = "New Year's Day",
+            type = "Public Holiday",
+            importance = "Marks the beginning of the Gregorian calendar year and a fresh start across global institutions and communities.",
+            tradition = "Celebrated with midnight greetings, family gatherings, and annual resolutions.",
+            symbol = HolidaySymbol.NEW_YEAR_SPARK
+        ),
+        MonthDay.of(1, 14) to HolidayInfo(
+            title = "Makar Sankranti / Suggi",
+            type = "Harvest Festival",
+            importance = "Marks the sun's transition into Capricorn (Uttarayana), signaling longer days and the winter crop harvest in Karnataka.",
+            tradition = "Exchanging Ellu-Bella (sesame & jaggery), sugarcane, and colorful kite flying.",
+            symbol = HolidaySymbol.WHEAT_HARVEST
+        ),
+        MonthDay.of(1, 26) to HolidayInfo(
+            title = "Republic Day",
+            type = "National Holiday",
+            importance = "Commemorates January 26, 1950, when the Constitution of India came into effect, establishing India as a sovereign democratic republic.",
+            tradition = "Flag hoisting ceremonies, constitutional tributes, and the Kartavya Path parade.",
+            symbol = HolidaySymbol.PATRIOTIC_FLAG
+        ),
+        MonthDay.of(4, 14) to HolidayInfo(
+            title = "Dr. B. R. Ambedkar Jayanti",
+            type = "National Observance",
+            importance = "Honors the birth anniversary of Dr. Bhimrao Ramji Ambedkar, chief architect of the Indian Constitution and social reformer.",
+            tradition = "Public lectures, floral tributes, and readings on constitutional rights and justice.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        MonthDay.of(5, 1) to HolidayInfo(
+            title = "May Day / Workers' Day",
+            type = "State & Public Holiday",
+            importance = "Recognizes the historical struggles and achievements of workers and the labor movement worldwide.",
+            tradition = "Community rallies, labor welfare programs, and public solidarity events.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        MonthDay.of(8, 15) to HolidayInfo(
+            title = "Independence Day",
+            type = "National Holiday",
+            importance = "Celebrates India's independence from British colonial rule on August 15, 1947, honoring the sacrifices of freedom fighters.",
+            tradition = "Tricolor flag hoisting, patriotic songs, and civic celebrations.",
+            symbol = HolidaySymbol.PATRIOTIC_FLAG
+        ),
+        MonthDay.of(10, 2) to HolidayInfo(
+            title = "Gandhi Jayanti",
+            type = "National Holiday",
+            importance = "Marks the birth anniversary of Mahatma Gandhi and is observed globally by the UN as the International Day of Non-Violence.",
+            tradition = "Prayer meetings, cleanliness drives (Swachhata), and tributes to Ahimsa.",
+            symbol = HolidaySymbol.PATRIOTIC_FLAG
+        ),
+        MonthDay.of(11, 1) to HolidayInfo(
+            title = "Kannada Rajyotsava",
+            type = "Karnataka State Holiday",
+            importance = "Celebrates the formation of Karnataka on November 1, 1956, uniting all Kannada-speaking regions into a single state.",
+            tradition = "Hoisting the red-and-yellow Kannada flag, cultural processions, and Rajyotsava awards.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        MonthDay.of(12, 25) to HolidayInfo(
+            title = "Christmas Day",
+            type = "National Holiday",
+            importance = "Celebrates the birth of Jesus Christ, symbolizing peace, compassion, charity, and goodwill toward all.",
+            tradition = "Midnight church services, illuminated stars, carols, and festive family meals.",
+            symbol = HolidaySymbol.CHRISTMAS_STAR
+        )
+    )
+
+    private val movableHolidays: Map<LocalDate, HolidayInfo> = mapOf(
+        LocalDate.of(2026, 12, 23) to HolidayInfo(
+            title = "Kisan Diwas (Farmers' Day)",
+            type = "Special Observance",
+            importance = "Honors the backbone of India's agricultural economy and marks the birth anniversary of farmer leader and former PM Chaudhary Charan Singh.",
+            tradition = "Agricultural exhibitions, farmer workshops, and rural innovation awards.",
+            symbol = HolidaySymbol.WHEAT_HARVEST
+        ),
+        LocalDate.of(2027, 2, 15) to HolidayInfo(
+            title = "Maha Shivaratri",
+            type = "Festival Holiday",
+            importance = "The Great Night of Lord Shiva, symbolizing overcoming darkness and ignorance through inner stillness and devotion.",
+            tradition = "Night-long vigil (Jagaran), fasting, Bilva leaf offerings, and temple chants.",
+            symbol = HolidaySymbol.FESTIVE_DIYA
+        ),
+        LocalDate.of(2027, 3, 22) to HolidayInfo(
+            title = "Holi",
+            type = "Festival Holiday",
+            importance = "The vibrant spring festival celebrating the arrival of spring, renewal of relationships, and the triumph of devotion over evil.",
+            tradition = "Holika Dahan bonfire followed by playing with natural gulal colors and sweets.",
+            symbol = HolidaySymbol.NEW_YEAR_SPARK
+        ),
+        LocalDate.of(2027, 4, 8) to HolidayInfo(
+            title = "Ugadi (Chandramana Ugadi)",
+            type = "Karnataka State Holiday",
+            importance = "Marks the beginning of the new lunisolar calendar year in Karnataka, Andhra Pradesh, and Telangana.",
+            tradition = "Tasting Bevu-Bella (neem & jaggery) to embrace both joys and sorrows equally.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        LocalDate.of(2027, 5, 9) to HolidayInfo(
+            title = "Basava Jayanti",
+            type = "Karnataka State Holiday",
+            importance = "Celebrates the birth of 12th-century philosopher-statesman Vishwaguru Basavanna, pioneer of Kayaka (dignity of labor) and Anubhava Mantapa.",
+            tradition = "Vachana recitations, community meals (Dasoha), and social harmony dialogues.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        LocalDate.of(2027, 9, 4) to HolidayInfo(
+            title = "Ganesh Chaturthi",
+            type = "Festival Holiday",
+            importance = "Celebrates the birth of Lord Ganesha, revered as the remover of obstacles and patron of wisdom, arts, and new beginnings.",
+            tradition = "Installing clay Ganesha idols, offering Modak/Kadubu, and community cultural programs.",
+            symbol = HolidaySymbol.FESTIVE_DIYA
+        ),
+        LocalDate.of(2027, 10, 10) to HolidayInfo(
+            title = "Vijayadashami (Dasara)",
+            type = "State & National Holiday",
+            importance = "Celebrates the triumph of Goddess Chamundeshwari over Mahishasura and Dharma over Adharma; celebrated as Karnataka's Nada Habba.",
+            tradition = "Mysuru Jamboo Savari procession, Ayudha Puja, and exchanging Banni leaves.",
+            symbol = HolidaySymbol.HERITAGE_EMBLEM
+        ),
+        LocalDate.of(2027, 10, 29) to HolidayInfo(
+            title = "Naraka Chaturdashi / Deepavali",
+            type = "National Festival Holiday",
+            importance = "The Festival of Lights celebrating the victory of light over darkness, knowledge over ignorance, and hope over despair.",
+            tradition = "Lighting clay diyas, rangoli art, oil baths, and sharing festive sweets.",
+            symbol = HolidaySymbol.FESTIVE_DIYA
+        )
+    )
+
+    fun getHoliday(date: LocalDate): HolidayInfo? {
+        return movableHolidays[date] ?: fixedHolidays[MonthDay.from(date)]
+    }
+}
+
+data class CalendarEvent(
+    val id: Long,
+    val date: LocalDate,
+    val title: String,
+    val startTime: String,
+    val endTime: String = "",
+    val location: String = "",
+    val notes: String = "",
+    val layer: CalendarLayer = CalendarLayer.MY_CALENDAR,
+    val isCompleted: Boolean = false,
+    val isFromGmail: Boolean = false
+)
+
+data class AppSettingsState(
+    val activeAccount: String = "basub4615@gmail.com",
+    val accounts: List<String> = listOf("basub4615@gmail.com"),
+    val avatarPhotoPath: String? = null,
+    val weekStartDay: DayOfWeek = DayOfWeek.SUNDAY,
+    val showWeekNumbers: Boolean = false,
+    val defaultDurationMinutes: Int = 60,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val eventsFromGmail: Boolean = true,
+    val timeFeedbackEnabled: Boolean = true,
+    val showHolidayDescriptions: Boolean = true,
+    val layerVisibility: Map<CalendarLayer, Boolean> = CalendarLayer.entries.associateWith { true },
+    val layerColors: Map<CalendarLayer, Color> = CalendarLayer.entries.associateWith { it.defaultColor }
+)
+
+object AppStorage {
+    private const val PREFS_NAME = "md3_calendar_pro_prefs"
+    private const val KEY_EVENTS = "events_json"
+    private const val KEY_SETTINGS = "settings_json"
+
+    fun saveAvatarFromUri(context: Context, uri: Uri): String? {
+        return runCatching {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            val original = BitmapFactory.decodeStream(input)
+            input.close()
+            if (original == null) return null
+
+            val scaled = Bitmap.createScaledBitmap(original, 256, 256, true)
+            val file = File(context.filesDir, "google_avatar.png")
+            FileOutputStream(file).use { out ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            file.absolutePath
+        }.getOrNull()
+    }
+
+    fun loadSettings(context: Context): AppSettingsState {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettingsState()
+        return try {
+            val obj = JSONObject(raw)
+            val accountsArr = obj.optJSONArray("accounts")
+            val accounts = if (accountsArr != null && accountsArr.length() > 0) {
+                (0 until accountsArr.length()).map { accountsArr.getString(it) }
+            } else listOf("basub4615@gmail.com")
+
+            val visObj = obj.optJSONObject("layerVisibility")
+            val visibility = CalendarLayer.entries.associateWith { layer ->
+                visObj?.optBoolean(layer.key, true) ?: true
+            }
+
+            val colObj = obj.optJSONObject("layerColors")
+            val colors = CalendarLayer.entries.associateWith { layer ->
+                if (colObj != null && colObj.has(layer.key)) {
+                    Color(colObj.getInt(layer.key))
+                } else layer.defaultColor
+            }
+
+            val savedAvatar = obj.optString("avatarPhotoPath", "").ifBlank { null }
+
+            AppSettingsState(
+                activeAccount = obj.optString("activeAccount", accounts.first()),
+                accounts = accounts,
+                avatarPhotoPath = savedAvatar,
+                weekStartDay = DayOfWeek.entries.find { it.name == obj.optString("weekStartDay") }
+                    ?: DayOfWeek.SUNDAY,
+                showWeekNumbers = obj.optBoolean("showWeekNumbers", false),
+                defaultDurationMinutes = obj.optInt("defaultDurationMinutes", 60),
+                themeMode = AppThemeMode.entries.find { it.name == obj.optString("themeMode") }
+                    ?: AppThemeMode.SYSTEM,
+                eventsFromGmail = obj.optBoolean("eventsFromGmail", true),
+                timeFeedbackEnabled = obj.optBoolean("timeFeedbackEnabled", true),
+                showHolidayDescriptions = obj.optBoolean("showHolidayDescriptions", true),
+                layerVisibility = visibility,
+                layerColors = colors
+            )
+        } catch (_: Exception) {
+            AppSettingsState()
+        }
+    }
+
+    fun saveSettings(context: Context, state: AppSettingsState) {
+        val obj = JSONObject().apply {
+            put("activeAccount", state.activeAccount)
+            put("accounts", JSONArray(state.accounts))
+            put("avatarPhotoPath", state.avatarPhotoPath ?: "")
+            put("weekStartDay", state.weekStartDay.name)
+            put("showWeekNumbers", state.showWeekNumbers)
+            put("defaultDurationMinutes", state.defaultDurationMinutes)
+            put("themeMode", state.themeMode.name)
+            put("eventsFromGmail", state.eventsFromGmail)
+            put("timeFeedbackEnabled", state.timeFeedbackEnabled)
+            put("showHolidayDescriptions", state.showHolidayDescriptions)
+            put("layerVisibility", JSONObject().apply {
+                state.layerVisibility.forEach { (k, v) -> put(k.key, v) }
+            })
+            put("layerColors", JSONObject().apply {
+                state.layerColors.forEach { (k, v) -> put(k.key, v.toArgb()) }
+            })
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SETTINGS, obj.toString())
+            .apply()
+    }
+
+    fun loadEvents(context: Context): List<CalendarEvent> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_EVENTS, null) ?: return defaultEvents()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                CalendarEvent(
+                    id = obj.getLong("id"),
+                    date = LocalDate.parse(obj.getString("date")),
+                    title = obj.getString("title"),
+                    startTime = obj.optString("startTime", "09:00 AM"),
+                    endTime = obj.optString("endTime", ""),
+                    location = obj.optString("location", ""),
+                    notes = obj.optString("notes", ""),
+                    layer = CalendarLayer.entries.find { it.name == obj.optString("layer") }
+                        ?: CalendarLayer.MY_CALENDAR,
+                    isCompleted = obj.optBoolean("isCompleted", false),
+                    isFromGmail = obj.optBoolean("isFromGmail", false)
+                )
+            }
+        } catch (_: Exception) {
+            defaultEvents()
+        }
+    }
+
+    fun saveEvents(context: Context, events: List<CalendarEvent>) {
+        val arr = JSONArray()
+        events.forEach { e ->
+            arr.put(JSONObject().apply {
+                put("id", e.id)
+                put("date", e.date.toString())
+                put("title", e.title)
+                put("startTime", e.startTime)
+                put("endTime", e.endTime)
+                put("location", e.location)
+                put("notes", e.notes)
+                put("layer", e.layer.name)
+                put("isCompleted", e.isCompleted)
+                put("isFromGmail", e.isFromGmail)
+            })
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_EVENTS, arr.toString())
+            .apply()
+    }
+
+    private fun defaultEvents(): List<CalendarEvent> = listOf(
+        CalendarEvent(
+            1L, LocalDate.now(), "Team Design Sync", "10:00 AM", "11:00 AM",
+            "Google Meet", "Review MD3 tokens and dynamic color contrast", CalendarLayer.MY_CALENDAR
+        ),
+        CalendarEvent(
+            2L, LocalDate.now(), "Submit Competitive Exam Checklist", "03:30 PM", "04:15 PM",
+            "Study Desk", "Verify hall ticket & photo ID", CalendarLayer.TASKS
+        ),
+        CalendarEvent(
+            3L, LocalDate.now().plusDays(2), "Family Dinner Gathering", "08:00 PM", "10:00 PM",
+            "Home", "Weekend family get-together", CalendarLayer.FAMILY
+        ),
+        CalendarEvent(
+            4L, LocalDate.of(LocalDate.now().year, 5, 8), "Basavaraj's Birthday", "12:00 AM", "11:59 PM",
+            "", "Annual birthday reminder", CalendarLayer.BIRTHDAYS
+        )
+    )
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        HolidayTtsManager.warmUp(applicationContext)
+        enableEdgeToEdge()
+        setContent {
+            val context = LocalContext.current
+            var appSettings by remember { mutableStateOf(AppStorage.loadSettings(context)) }
+
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (appSettings.themeMode) {
+                AppThemeMode.SYSTEM -> systemDark
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+
+            val colorScheme = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                }
+                darkTheme -> darkColorScheme()
+                else -> lightColorScheme()
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Md3CalendarRoot(
+                        settings = appSettings,
+                        onUpdateSettings = { updated ->
+                            appSettings = updated
+                            AppStorage.saveSettings(context, updated)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Md3CalendarRoot(
+    settings: AppSettingsState,
+    onUpdateSettings: (AppSettingsState) -> Unit
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val today = remember { LocalDate.now() }
+    var currentMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var viewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    var showSettingsScreen by remember { mutableStateOf(false) }
+    var showAccountSwitcherDialog by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<CalendarEvent?>(null) }
+    var showEditorSheet by remember { mutableStateOf(false) }
+    var showJumpDateDialog by remember { mutableStateOf(false) }
+    var refreshSpinCount by remember { mutableIntStateOf(0) }
+
+    val events = remember {
+        mutableStateListOf<CalendarEvent>().apply {
+            addAll(AppStorage.loadEvents(context))
+        }
+    }
+
+    fun persistEvents() {
+        AppStorage.saveEvents(context, events)
+    }
+
+    fun closeSearch() {
+        focusManager.clearFocus()
+        searchQuery = ""
+        searchActive = false
+    }
+
+    BackHandler(enabled = showSettingsScreen || drawerState.isOpen || searchActive) {
+        when {
+            showSettingsScreen -> showSettingsScreen = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            searchActive -> closeSearch()
+        }
+    }
+
+    fun deleteEventWithUndo(event: CalendarEvent) {
+        events.removeAll { it.id == event.id }
+        persistEvents()
+        scope.launch {
+            val res = snackbarHostState.showSnackbar(
+                message = "Deleted \"${event.title}\"",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                events.add(event)
+                persistEvents()
+            }
+        }
+    }
+
+    AnimatedContent(
+        targetState = showSettingsScreen,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 5 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 6 })
+            } else {
+                (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { -it / 6 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { it / 5 })
+            }
+        },
+        label = "ScreenNavigation"
+    ) { inSettings ->
+        if (inSettings) {
+            CalendarSettingsScreen(
+                settings = settings,
+                onUpdateSettings = onUpdateSettings,
+                onOpenAccountsManager = { showAccountSwitcherDialog = true },
+                onImportGmailEvents = {
+                    val existingTitles = events.map { it.title }.toSet()
+                    val imported = listOf(
+                        CalendarEvent(
+                            id = System.currentTimeMillis() + 1,
+                            date = today.plusDays(1),
+                            title = "Gmail: Package Delivery Window",
+                            startTime = "02:00 PM",
+                            endTime = "04:00 PM",
+                            location = "Anekal, Karnataka",
+                            notes = "Auto-extracted from order confirmation email",
+                            layer = CalendarLayer.MY_CALENDAR,
+                            isFromGmail = true
+                        ),
+                        CalendarEvent(
+                            id = System.currentTimeMillis() + 2,
+                            date = LocalDate.of(2026, 12, 23),
+                            title = "Gmail: Exam Admit Card & Reporting",
+                            startTime = "08:30 AM",
+                            endTime = "11:30 AM",
+                            location = "Exam Center",
+                            notes = "Auto-extracted from recruitment notification",
+                            layer = CalendarLayer.TASKS,
+                            isFromGmail = true
+                        )
+                    ).filter { it.title !in existingTitles }
+
+                    if (imported.isNotEmpty()) {
+                        events.addAll(imported)
+                        persistEvents()
+                    }
+                    imported.size
+                },
+                onBack = { showSettingsScreen = false }
+            )
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.width(305.dp)
+                    ) {
+                        CalendarNavigationDrawerContent(
+                            viewMode = viewMode,
+                            settings = settings,
+                            refreshSpinCount = refreshSpinCount,
+                            onSelectViewMode = { mode ->
+                                viewMode = mode
+                                scope.launch { drawerState.close() }
+                            },
+                            onRefresh = {
+                                refreshSpinCount++
+                                scope.launch {
+                                    drawerState.close()
+                                    snackbarHostState.showSnackbar("Synced calendar for ${settings.activeAccount}")
+                                }
+                            },
+                            onAccountClick = {
+                                scope.launch { drawerState.close() }
+                                showAccountSwitcherDialog = true
+                            },
+                            onToggleLayer = { layer ->
+                                val current = settings.layerVisibility[layer] ?: true
+                                val updatedMap = settings.layerVisibility.toMutableMap().apply {
+                                    put(layer, !current)
+                                }
+                                onUpdateSettings(settings.copy(layerVisibility = updatedMap))
+                            },
+                            onOpenSettings = {
+                                scope.launch { drawerState.close() }
+                                showSettingsScreen = true
+                            },
+                            onOpenHelp = {
+                                scope.launch { drawerState.close() }
+                                showHelpDialog = true
+                            }
+                        )
+                    }
+                }
+            ) {
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.statusBarsPadding()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(68.dp)
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !searchActive,
+                                    enter = fadeIn(tween(220, delayMillis = 50)),
+                                    exit = fadeOut(tween(150))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            IconButton(onClick = {
+                                                scope.launch { drawerState.open() }
+                                            }) {
+                                                Icon(Icons.Default.Menu, contentDescription = "Open menu")
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { showJumpDateDialog = true }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Default.ArrowDropDown,
+                                                        contentDescription = null
+                                                    )
+                                                }
+                                                val totalToday = events.count {
+                                                    it.date == today &&
+                                                        !it.isCompleted &&
+                                                        (settings.layerVisibility[it.layer] ?: true)
+                                                }
+                                                Text(
+                                                    text = if (totalToday == 0) "All caught up today"
+                                                    else "$totalToday pending today",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            AnimatedVisibility(
+                                                visible = selectedDate != today || currentMonth != YearMonth.from(today),
+                                                enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
+                                                exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f)
+                                            ) {
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        selectedDate = today
+                                                        currentMonth = YearMonth.from(today)
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                                    modifier = Modifier
+                                                        .height(34.dp)
+                                                        .padding(end = 2.dp)
+                                                ) {
+                                                    Text("Today", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                            }
+                                            IconButton(onClick = { searchActive = true }) {
+                                                Icon(Icons.Default.Search, contentDescription = "Search")
+                                            }
+                                            IconButton(onClick = { showJumpDateDialog = true }) {
+                                                Icon(Icons.Default.CalendarMonth, contentDescription = "Select date")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = searchActive,
+                                    enter = fadeIn(tween(240, delayMillis = 40)) +
+                                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 } +
+                                        scaleIn(tween(260), initialScale = 0.96f),
+                                    exit = fadeOut(tween(160)) +
+                                        slideOutHorizontally(tween(180)) { it / 4 }
+                                ) {
+                                    Md3DockedSearchBar(
+                                        query = searchQuery,
+                                        onQueryChange = { searchQuery = it },
+                                        onBack = { closeSearch() },
+                                        onClear = { searchQuery = "" }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    floatingActionButton = {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                editingEvent = null
+                                showEditorSheet = true
+                            },
+                            icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                            text = { Text("New Event") },
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                ) { innerPadding ->
+                    val holidaysEnabled = settings.layerVisibility[CalendarLayer.HOLIDAYS] ?: true
+                    val visibleEvents = remember(events.size, events.toList(), settings.layerVisibility) {
+                        events.filter { settings.layerVisibility[it.layer] ?: true }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .padding(innerPadding)
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        val effectiveView = if (searchActive) CalendarViewMode.SCHEDULE else viewMode
+
+                        AnimatedVisibility(
+                            visible = effectiveView in listOf(
+                                CalendarViewMode.MONTH,
+                                CalendarViewMode.WEEK,
+                                CalendarViewMode.THREE_DAYS
+                            ),
+                            enter = fadeIn(tween(220)) + expandVertically(
+                                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                            ),
+                            exit = fadeOut(tween(160)) + shrinkVertically(
+                                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                            )
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(onClick = {
+                                            when (effectiveView) {
+                                                CalendarViewMode.MONTH -> currentMonth = currentMonth.minusMonths(1)
+                                                CalendarViewMode.WEEK -> {
+                                                    selectedDate = selectedDate.minusWeeks(1)
+                                                    currentMonth = YearMonth.from(selectedDate)
+                                                }
+                                                CalendarViewMode.THREE_DAYS -> {
+                                                    selectedDate = selectedDate.minusDays(3)
+                                                    currentMonth = YearMonth.from(selectedDate)
+                                                }
+                                                else -> {}
+                                            }
+                                        }) {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous")
+                                        }
+
+                                        Text(
+                                            text = when (effectiveView) {
+                                                CalendarViewMode.MONTH -> currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                                                CalendarViewMode.WEEK -> {
+                                                    val ws = getWeekStart(selectedDate, settings.weekStartDay)
+                                                    val we = ws.plusDays(6)
+                                                    "${ws.format(DateTimeFormatter.ofPattern("MMM d"))} – ${we.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                }
+                                                CalendarViewMode.THREE_DAYS -> {
+                                                    val end3 = selectedDate.plusDays(2)
+                                                    "${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))} – ${end3.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                                }
+                                                else -> ""
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showJumpDateDialog = true }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+
+                                        IconButton(onClick = {
+                                            when (effectiveView) {
+                                                CalendarViewMode.MONTH -> currentMonth = currentMonth.plusMonths(1)
+                                                CalendarViewMode.WEEK -> {
+                                                    selectedDate = selectedDate.plusWeeks(1)
+                                                    currentMonth = YearMonth.from(selectedDate)
+                                                }
+                                                CalendarViewMode.THREE_DAYS -> {
+                                                    selectedDate = selectedDate.plusDays(3)
+                                                    currentMonth = YearMonth.from(selectedDate)
+                                                }
+                                                else -> {}
+                                            }
+                                        }) {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next")
+                                        }
+                                    }
+
+                                    when (effectiveView) {
+                                        CalendarViewMode.MONTH -> {
+                                            val orderedDays = remember(settings.weekStartDay) {
+                                                (0 until 7).map { settings.weekStartDay.plus(it.toLong()) }
+                                            }
+                                            Row(modifier = Modifier.fillMaxWidth()) {
+                                                if (settings.showWeekNumbers) {
+                                                    Text(
+                                                        text = "W",
+                                                        modifier = Modifier.width(26.dp),
+                                                        textAlign = TextAlign.Center,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                orderedDays.forEach { day ->
+                                                    Text(
+                                                        text = day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                                                        modifier = Modifier.weight(1f),
+                                                        textAlign = TextAlign.Center,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (day == DayOfWeek.SUNDAY) MaterialTheme.colorScheme.error
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(6.dp))
+
+                                            Crossfade(
+                                                targetState = currentMonth,
+                                                animationSpec = tween(200),
+                                                label = "MonthGridCrossfade"
+                                            ) { monthToDraw ->
+                                                val firstDayOfMonth = monthToDraw.atDay(1)
+                                                val startOffset = (firstDayOfMonth.dayOfWeek.value - settings.weekStartDay.value + 7) % 7
+                                                val daysInMonth = monthToDraw.lengthOfMonth()
+                                                val rowCount = (startOffset + daysInMonth + 6) / 7
+                                                val weekFields = WeekFields.of(settings.weekStartDay, 1)
+
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    for (row in 0 until rowCount) {
+                                                        val rowFirstValidDay = (row * 7 - startOffset + 1).coerceIn(1, daysInMonth)
+                                                        val weekNum = monthToDraw.atDay(rowFirstValidDay).get(weekFields.weekOfWeekBasedYear())
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            if (settings.showWeekNumbers) {
+                                                                Text(
+                                                                    text = weekNum.toString(),
+                                                                    modifier = Modifier.width(26.dp),
+                                                                    textAlign = TextAlign.Center,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                                                )
+                                                            }
+                                                            for (col in 0 until 7) {
+                                                                val cellIndex = row * 7 + col
+                                                                val dayNumber = cellIndex - startOffset + 1
+                                                                if (dayNumber in 1..daysInMonth) {
+                                                                    val date = monthToDraw.atDay(dayNumber)
+                                                                    DayCell(
+                                                                        date = date,
+                                                                        isSelected = date == selectedDate,
+                                                                        isToday = date == today,
+                                                                        holiday = if (holidaysEnabled) HolidayRepository.getHoliday(date) else null,
+                                                                        dayEvents = visibleEvents.filter { it.date == date },
+                                                                        layerColors = settings.layerColors,
+                                                                        onClick = { selectedDate = date },
+                                                                        modifier = Modifier.weight(1f)
+                                                                    )
+                                                                } else {
+                                                                    Spacer(modifier = Modifier.weight(1f).height(46.dp))
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        CalendarViewMode.WEEK -> {
+                                            val weekStart = getWeekStart(selectedDate, settings.weekStartDay)
+                                            Row(modifier = Modifier.fillMaxWidth()) {
+                                                for (i in 0 until 7) {
+                                                    val date = weekStart.plusDays(i.toLong())
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        horizontalAlignment = Alignment.CenterHorizontally
+                                                    ) {
+                                                        Text(
+                                                            text = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (date.dayOfWeek == DayOfWeek.SUNDAY) MaterialTheme.colorScheme.error
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        DayCell(
+                                                            date = date,
+                                                            isSelected = date == selectedDate,
+                                                            isToday = date == today,
+                                                            holiday = if (holidaysEnabled) HolidayRepository.getHoliday(date) else null,
+                                                            dayEvents = visibleEvents.filter { it.date == date },
+                                                            layerColors = settings.layerColors,
+                                                            onClick = {
+                                                                selectedDate = date
+                                                                currentMonth = YearMonth.from(date)
+                                                            },
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        CalendarViewMode.THREE_DAYS -> {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                for (i in 0 until 3) {
+                                                    val date = selectedDate.plusDays(i.toLong())
+                                                    val isSel = i == 0
+                                                    Surface(
+                                                        onClick = {
+                                                            selectedDate = date
+                                                            currentMonth = YearMonth.from(date)
+                                                        },
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer
+                                                        else MaterialTheme.colorScheme.surfaceContainer,
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                                            horizontalAlignment = Alignment.CenterHorizontally
+                                                        ) {
+                                                            Text(
+                                                                text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer
+                                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                            Text(
+                                                                text = date.dayOfMonth.toString(),
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer
+                                                                else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            val count = visibleEvents.count { it.date == date }
+                                                            Text(
+                                                                text = if (count == 0) "Free" else "$count events",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        else -> {}
+                                    }
+                                }
+                            }
+                        }
+
+                        val selectedHoliday = remember(selectedDate, holidaysEnabled) {
+                            if (holidaysEnabled) HolidayRepository.getHoliday(selectedDate) else null
+                        }
+                        AnimatedVisibility(
+                            visible = selectedHoliday != null && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
+                            enter = fadeIn(tween(240)) + expandVertically(tween(240)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                        ) {
+                            selectedHoliday?.let { holiday ->
+                                HolidaySymbolCard(
+                                    holiday = holiday,
+                                    showDescription = settings.showHolidayDescriptions,
+                                    onToggleDescription = {
+                                        onUpdateSettings(
+                                            settings.copy(showHolidayDescriptions = !settings.showHolidayDescriptions)
+                                        )
+                                    },
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
+                            }
+                        }
+
+                        val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
+                            0L -> "Today"
+                            1L -> "Tomorrow"
+                            -1L -> "Yesterday"
+                            else -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE"))
+                        }
+
+                        val displayedEvents = remember(
+                            visibleEvents, selectedDate, effectiveView, searchActive, searchQuery
+                        ) {
+                            visibleEvents.filter { event ->
+                                val matchesQuery = !searchActive || searchQuery.isBlank() ||
+                                    event.title.contains(searchQuery, ignoreCase = true) ||
+                                    event.notes.contains(searchQuery, ignoreCase = true) ||
+                                    event.location.contains(searchQuery, ignoreCase = true)
+                                val matchesDate = when {
+                                    searchActive || effectiveView == CalendarViewMode.SCHEDULE -> true
+                                    effectiveView == CalendarViewMode.THREE_DAYS ->
+                                        event.date in selectedDate..selectedDate.plusDays(2)
+                                    else -> event.date == selectedDate
+                                }
+                                matchesQuery && matchesDate
+                            }.sortedWith(compareBy({ it.date }, { it.isCompleted }, { it.startTime }))
+                        }
+
+                        val sectionHeader = when {
+                            searchActive && searchQuery.isBlank() -> "All Events (${displayedEvents.size})"
+                            searchActive -> "Matches (${displayedEvents.size})"
+                            effectiveView == CalendarViewMode.SCHEDULE -> "Schedule (${displayedEvents.size})"
+                            effectiveView == CalendarViewMode.THREE_DAYS -> "3-Day Agenda"
+                            else -> "$relativeLabel, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = sectionHeader,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Surface(
+                                onClick = { showAccountSwitcherDialog = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                            .padding(2.dp)
+                                    ) {
+                                        GoogleGLogo(modifier = Modifier.fillMaxSize())
+                                    }
+                                    Text(
+                                        text = settings.activeAccount.substringBefore("@"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (effectiveView == CalendarViewMode.DAY && !searchActive) {
+                            DayTimelineView(
+                                dayEvents = displayedEvents,
+                                layerColors = settings.layerColors,
+                                onToggleComplete = { event ->
+                                    val idx = events.indexOfFirst { it.id == event.id }
+                                    if (idx != -1) {
+                                        events[idx] = events[idx].copy(isCompleted = !events[idx].isCompleted)
+                                        persistEvents()
+                                    }
+                                },
+                                onClick = { event ->
+                                    editingEvent = event
+                                    showEditorSheet = true
+                                },
+                                onDelete = { deleteEventWithUndo(it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Crossfade(
+                                targetState = displayedEvents.isEmpty(),
+                                animationSpec = tween(200),
+                                modifier = Modifier.weight(1f),
+                                label = "EventListFade"
+                            ) { isEmpty ->
+                                if (isEmpty) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = if (searchActive) Icons.Default.SearchOff else Icons.Default.EventAvailable,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(44.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = if (searchActive) "No matching events" else "No events scheduled",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "Tap + New Event or check visible calendars in menu",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(bottom = 88.dp)
+                                    ) {
+                                        items(displayedEvents, key = { it.id }) { event ->
+                                            EventCardItem(
+                                                event = event,
+                                                layerColor = settings.layerColors[event.layer] ?: event.layer.defaultColor,
+                                                showDateBadge = searchActive ||
+                                                    effectiveView == CalendarViewMode.SCHEDULE ||
+                                                    effectiveView == CalendarViewMode.THREE_DAYS,
+                                                onToggleComplete = {
+                                                    val idx = events.indexOfFirst { it.id == event.id }
+                                                    if (idx != -1) {
+                                                        events[idx] = events[idx].copy(isCompleted = !events[idx].isCompleted)
+                                                        persistEvents()
+                                                    }
+                                                },
+                                                onClick = {
+                                                    editingEvent = event
+                                                    showEditorSheet = true
+                                                },
+                                                onDelete = { deleteEventWithUndo(event) },
+                                                modifier = Modifier.animateItem(
+                                                    fadeInSpec = tween(220),
+                                                    fadeOutSpec = tween(180)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditorSheet) {
+        EventEditorBottomSheet(
+            initialEvent = editingEvent,
+            defaultDate = selectedDate,
+            defaultDurationMinutes = settings.defaultDurationMinutes,
+            timeFeedbackEnabled = settings.timeFeedbackEnabled,
+            layerColors = settings.layerColors,
+            onDismiss = { showEditorSheet = false },
+            onDelete = editingEvent?.let { target ->
+                {
+                    showEditorSheet = false
+                    deleteEventWithUndo(target)
+                }
+            },
+            onSave = { savedEvent ->
+                val existingIdx = events.indexOfFirst { it.id == savedEvent.id }
+                if (existingIdx != -1) {
+                    events[existingIdx] = savedEvent
+                } else {
+                    events.add(savedEvent)
+                }
+                selectedDate = savedEvent.date
+                currentMonth = YearMonth.from(savedEvent.date)
+                persistEvents()
+                showEditorSheet = false
+            }
+        )
+    }
+
+    if (showJumpDateDialog) {
+        QuickDateJumpDialog(
+            initialDate = selectedDate,
+            holidaysEnabled = settings.layerVisibility[CalendarLayer.HOLIDAYS] ?: true,
+            onDismiss = { showJumpDateDialog = false },
+            onConfirm = { picked ->
+                selectedDate = picked
+                currentMonth = YearMonth.from(picked)
+                showJumpDateDialog = false
+            }
+        )
+    }
+
+    if (showAccountSwitcherDialog) {
+        AccountManagerDialog(
+            settings = settings,
+            onSelectAccount = { acc ->
+                onUpdateSettings(settings.copy(activeAccount = acc))
+                showAccountSwitcherDialog = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Switched to $acc")
+                }
+            },
+            onAddAccount = { email ->
+                val updated = (settings.accounts + email).distinct()
+                onUpdateSettings(settings.copy(accounts = updated, activeAccount = email))
+            },
+            onRemoveAccount = { email ->
+                if (settings.accounts.size > 1) {
+                    val remaining = settings.accounts.filterNot { it == email }
+                    val nextActive = if (settings.activeAccount == email) remaining.first() else settings.activeAccount
+                    onUpdateSettings(settings.copy(accounts = remaining, activeAccount = nextActive))
+                }
+            },
+            onUpdateAvatarPhoto = { path ->
+                onUpdateSettings(settings.copy(avatarPhotoPath = path))
+            },
+            onDismiss = { showAccountSwitcherDialog = false }
+        )
+    }
+
+    if (showHelpDialog) {
+        AlertDialog(
+            onDismissRequest = { showHelpDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text("Help & Feedback", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("• Tap your Google avatar in the drawer or top bar to switch accounts or set a profile photo.")
+                    Text("• Toggle My calendar, Tasks, Family, Birthdays, or Holidays to filter layers live.")
+                    Text("• Timer presets and clock dial adjustments play smooth harmonic audio + strong vibration.")
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Surface(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Ceoceonru"))
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF24A1DE))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BugReport,
+                                    contentDescription = "Telegram Support",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Report Bugs & Feedback",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "t.me/Ceoceonru",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = "Open Telegram",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHelpDialog = false }) {
+                    Text("Close")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Ceoceonru"))
+                            )
+                        }
+                    },
+                    shape = CircleShape
+                ) {
+                    Text("Open Telegram")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun AccountManagerDialog(
+    settings: AppSettingsState,
+    onSelectAccount: (String) -> Unit,
+    onAddAccount: (String) -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    onUpdateAvatarPhoto: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var newEmail by remember { mutableStateOf("") }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val savedPath = AppStorage.saveAvatarFromUri(context, uri)
+            if (savedPath != null) {
+                onUpdateAvatarPhoto(savedPath)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GoogleAccountAvatar(
+                    accountEmail = settings.activeAccount,
+                    customPhotoPath = settings.avatarPhotoPath,
+                    size = 44.dp
+                )
+                Column {
+                    Text("Google Account", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = settings.activeAccount,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Profile Picture Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { imagePickerLauncher.launch("image/*") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (settings.avatarPhotoPath == null) "Set Google Photo" else "Change Photo")
+                    }
+                    if (settings.avatarPhotoPath != null) {
+                        OutlinedButton(
+                            onClick = { onUpdateAvatarPhoto(null) }
+                        ) {
+                            Text("Use G Logo")
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                settings.accounts.forEach { acc ->
+                    val isActive = acc == settings.activeAccount
+                    Surface(
+                        onClick = { onSelectAccount(acc) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isActive) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .padding(5.dp)
+                            ) {
+                                GoogleGLogo(modifier = Modifier.fillMaxSize())
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = acc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isActive) "Active • Google Sync" else "Google",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isActive) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Active",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            } else if (settings.accounts.size > 1) {
+                                IconButton(
+                                    onClick = { onRemoveAccount(acc) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = newEmail,
+                    onValueChange = { newEmail = it },
+                    label = { Text("Add another Google account") },
+                    placeholder = { Text("name@gmail.com") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (newEmail.contains("@")) {
+                                onAddAccount(newEmail.trim())
+                                newEmail = ""
+                            }
+                        },
+                        enabled = newEmail.contains("@"),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_ADD_ACCOUNT))
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS))
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text("Device Accounts")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+fun getWeekStart(date: LocalDate, startDay: DayOfWeek): LocalDate {
+    val diff = (date.dayOfWeek.value - startDay.value + 7) % 7
+    return date.minusDays(diff.toLong())
+}
+
+@Composable
+fun CalendarNavigationDrawerContent(
+    viewMode: CalendarViewMode,
+    settings: AppSettingsState,
+    refreshSpinCount: Int,
+    onSelectViewMode: (CalendarViewMode) -> Unit,
+    onRefresh: () -> Unit,
+    onAccountClick: () -> Unit,
+    onToggleLayer: (CalendarLayer) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenHelp: () -> Unit
+) {
+    val refreshAngle by animateFloatAsState(
+        targetValue = refreshSpinCount * 360f,
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        label = "RefreshSpin"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp)
+    ) {
+        CalendarViewMode.entries.forEach { mode ->
+            NavigationDrawerItem(
+                icon = { Icon(mode.icon, contentDescription = null) },
+                label = { Text(mode.label, fontWeight = if (viewMode == mode) FontWeight.SemiBold else FontWeight.Normal) },
+                selected = viewMode == mode,
+                onClick = { onSelectViewMode(mode) },
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+            )
+        }
+
+        NavigationDrawerItem(
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.graphicsLayer { rotationZ = refreshAngle }
+                )
+            },
+            label = { Text("Refresh") },
+            selected = false,
+            onClick = onRefresh,
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+        // Interactive Google Account Row with Multi-Color Google "G" Avatar / Custom Photo
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onAccountClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            GoogleAccountAvatar(
+                accountEmail = settings.activeAccount,
+                customPhotoPath = settings.avatarPhotoPath,
+                size = 42.dp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = settings.activeAccount,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Google • Tap to switch",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.Default.UnfoldMore,
+                contentDescription = "Switch account",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        CalendarLayer.entries.filter { !it.isMoreSection }.forEach { layer ->
+            DrawerLayerCheckboxRow(
+                label = layer.label,
+                checked = settings.layerVisibility[layer] ?: true,
+                color = settings.layerColors[layer] ?: layer.defaultColor,
+                onToggle = { onToggleLayer(layer) }
+            )
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+        CalendarLayer.entries.filter { it.isMoreSection }.forEach { layer ->
+            DrawerLayerCheckboxRow(
+                label = layer.label,
+                checked = settings.layerVisibility[layer] ?: true,
+                color = settings.layerColors[layer] ?: layer.defaultColor,
+                onToggle = { onToggleLayer(layer) }
+            )
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+        NavigationDrawerItem(
+            icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+            label = { Text("Settings") },
+            selected = false,
+            onClick = onOpenSettings,
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+        )
+        NavigationDrawerItem(
+            icon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null) },
+            label = { Text("Help & feedback") },
+            selected = false,
+            onClick = onOpenHelp,
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+        )
+    }
+}
+
+@Composable
+fun DrawerLayerCheckboxRow(
+    label: String,
+    checked: Boolean,
+    color: Color,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (checked) color else Color.Transparent)
+                .border(2.dp, color, RoundedCornerShape(4.dp))
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarSettingsScreen(
+    settings: AppSettingsState,
+    onUpdateSettings: (AppSettingsState) -> Unit,
+    onOpenAccountsManager: () -> Unit,
+    onImportGmailEvents: () -> Int,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showGeneralDialog by remember { mutableStateOf(false) }
+    var showGmailDialog by remember { mutableStateOf(false) }
+    var editingLayer by remember { mutableStateOf<CalendarLayer?>(null) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        onUpdateSettings(AppSettingsState())
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Reset settings to defaults")
+                        }
+                    }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Reset defaults")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            SettingsRowItem(
+                title = "General",
+                subtitle = "Start week on ${settings.weekStartDay.getDisplayName(TextStyle.FULL, Locale.getDefault())} • ${settings.themeMode.label}",
+                onClick = { showGeneralDialog = true }
+            )
+            SettingsRowItem(
+                title = "Events from Gmail",
+                subtitle = if (settings.eventsFromGmail) "Enabled for ${settings.activeAccount}" else "Disabled",
+                onClick = { showGmailDialog = true }
+            )
+            SettingsRowItem(
+                title = "Manage accounts",
+                subtitle = "${settings.accounts.size} account(s) • Active: ${settings.activeAccount}",
+                onClick = onOpenAccountsManager
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenAccountsManager)
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                GoogleAccountAvatar(
+                    accountEmail = settings.activeAccount,
+                    customPhotoPath = settings.avatarPhotoPath,
+                    size = 42.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = settings.activeAccount,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Google • Tap to change photo or switch",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Manage accounts",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            CalendarLayer.entries.filter { !it.isMoreSection }.forEach { layer ->
+                SettingsLayerColorRow(
+                    layer = layer,
+                    visible = settings.layerVisibility[layer] ?: true,
+                    color = settings.layerColors[layer] ?: layer.defaultColor,
+                    onClick = { editingLayer = layer }
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            Text(
+                text = "More",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+            )
+
+            CalendarLayer.entries.filter { it.isMoreSection }.forEach { layer ->
+                SettingsLayerColorRow(
+                    layer = layer,
+                    visible = settings.layerVisibility[layer] ?: true,
+                    color = settings.layerColors[layer] ?: layer.defaultColor,
+                    onClick = { editingLayer = layer }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    if (showGeneralDialog) {
+        AlertDialog(
+            onDismissRequest = { showGeneralDialog = false },
+            title = { Text("General") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Start of the week", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.SATURDAY).forEach { day ->
+                            FilterChip(
+                                selected = settings.weekStartDay == day,
+                                onClick = { onUpdateSettings(settings.copy(weekStartDay = day)) },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show week numbers", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = settings.showWeekNumbers,
+                            onCheckedChange = { onUpdateSettings(settings.copy(showWeekNumbers = it)) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Holiday descriptions", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Show detailed significance & traditions on holiday cards",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.showHolidayDescriptions,
+                            onCheckedChange = { onUpdateSettings(settings.copy(showHolidayDescriptions = it)) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Timer chime & strong vibration", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Smooth harmonic chime + haptics on timer & clock dial",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.timeFeedbackEnabled,
+                            onCheckedChange = { onUpdateSettings(settings.copy(timeFeedbackEnabled = it)) }
+                        )
+                    }
+
+                    Text("Default event duration", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(30, 60, 90).forEach { mins ->
+                            FilterChip(
+                                selected = settings.defaultDurationMinutes == mins,
+                                onClick = { onUpdateSettings(settings.copy(defaultDurationMinutes = mins)) },
+                                label = { Text("${mins}m") }
+                            )
+                        }
+                    }
+
+                    Text("Theme", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { onUpdateSettings(settings.copy(themeMode = mode)) },
+                                label = { Text(mode.label.substringBefore(" ")) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGeneralDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showGmailDialog) {
+        AlertDialog(
+            onDismissRequest = { showGmailDialog = false },
+            title = { Text("Events from Gmail") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = settings.activeAccount,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Show events from Gmail", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Automatically add flight, delivery, and exam dates from Gmail",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.eventsFromGmail,
+                            onCheckedChange = { onUpdateSettings(settings.copy(eventsFromGmail = it)) }
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val count = onImportGmailEvents()
+                            showGmailDialog = false
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (count > 0) "Synced $count new event(s) from Gmail"
+                                    else "All Gmail events are already synced"
+                                )
+                            }
+                        },
+                        enabled = settings.eventsFromGmail,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sync Gmail Events Now")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGmailDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    editingLayer?.let { layer ->
+        val isVisible = settings.layerVisibility[layer] ?: true
+        val currentColor = settings.layerColors[layer] ?: layer.defaultColor
+        val palette = listOf(
+            Color(0xFF4CAF50), Color(0xFF5C85D6), Color(0xFFFBC02D),
+            Color(0xFF26A69A), Color(0xFFE53935), Color(0xFF8E24AA),
+            Color(0xFFFB8C00), Color(0xFF00ACC1)
+        )
+
+        AlertDialog(
+            onDismissRequest = { editingLayer = null },
+            title = { Text(layer.label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show in calendar", style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = isVisible,
+                            onCheckedChange = { checked ->
+                                val updatedVis = settings.layerVisibility.toMutableMap().apply {
+                                    put(layer, checked)
+                                }
+                                onUpdateSettings(settings.copy(layerVisibility = updatedVis))
+                            }
+                        )
+                    }
+
+                    if (layer == CalendarLayer.HOLIDAYS) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Show holiday descriptions", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Display importance & traditions under holiday title",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settings.showHolidayDescriptions,
+                                onCheckedChange = { enabled ->
+                                    onUpdateSettings(settings.copy(showHolidayDescriptions = enabled))
+                                }
+                            )
+                        }
+                    }
+
+                    Text("Calendar color", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        palette.forEach { swatch ->
+                            val selected = swatch.toArgb() == currentColor.toArgb()
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .clickable {
+                                        val updatedColors = settings.layerColors.toMutableMap().apply {
+                                            put(layer, swatch)
+                                        }
+                                        onUpdateSettings(settings.copy(layerColors = updatedColors))
+                                    }
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingLayer = null }) { Text("Done") }
+            }
+        )
+    }
+}
+
+@Composable
+fun SettingsRowItem(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun SettingsLayerColorRow(
+    layer: CalendarLayer,
+    visible: Boolean,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (visible) color else color.copy(alpha = 0.25f))
+                .border(1.5.dp, color, CircleShape)
+        )
+        Text(
+            text = layer.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (visible) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        if (!visible) {
+            Text(
+                text = "Hidden",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun DayTimelineView(
+    dayEvents: List<CalendarEvent>,
+    layerColors: Map<CalendarLayer, Color>,
+    onToggleComplete: (CalendarEvent) -> Unit,
+    onClick: (CalendarEvent) -> Unit,
+    onDelete: (CalendarEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hours = remember { (6..22).toList() }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(bottom = 88.dp)
+    ) {
+        items(hours) { hour ->
+            val hourLabel = LocalTime.of(hour, 0).format(DateTimeFormatter.ofPattern("hh a"))
+            val matching = dayEvents.filter { ev ->
+                ev.startTime.startsWith(hourLabel.take(2)) && ev.startTime.endsWith(hourLabel.takeLast(2))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = hourLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .width(54.dp)
+                        .padding(top = 6.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    matching.forEach { ev ->
+                        EventCardItem(
+                            event = ev,
+                            layerColor = layerColors[ev.layer] ?: ev.layer.defaultColor,
+                            showDateBadge = false,
+                            onToggleComplete = { onToggleComplete(ev) },
+                            onClick = { onClick(ev) },
+                            onDelete = { onDelete(ev) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Md3DockedSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        focusRequester.requestFocus()
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search events, notes, places…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = query.isNotEmpty(),
+                enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f)
+            ) {
+                IconButton(
+                    onClick = onClear,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear query",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickDateJumpDialog(
+    initialDate: LocalDate,
+    holidaysEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit
+) {
+    var pickedYear by remember { mutableIntStateOf(initialDate.year) }
+    var pickedMonth by remember { mutableIntStateOf(initialDate.monthValue) }
+    var pickedDay by remember { mutableIntStateOf(initialDate.dayOfMonth) }
+
+    val years = remember { (2020..2035).toList() }
+    val yearListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (pickedYear - 2020 - 1).coerceAtLeast(0)
+    )
+
+    val maxDaysInMonth = YearMonth.of(pickedYear, pickedMonth).lengthOfMonth()
+    if (pickedDay > maxDaysInMonth) {
+        pickedDay = maxDaysInMonth
+    }
+    val previewDate = LocalDate.of(pickedYear, pickedMonth, pickedDay)
+    val previewHoliday = if (holidaysEnabled) HolidayRepository.getHoliday(previewDate) else null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Column {
+                Text(
+                    text = "Select Date",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = previewDate.format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy")),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (previewHoliday != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = previewHoliday.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = previewHoliday.symbol.accentColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Year",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(
+                        state = yearListState,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(years) { year ->
+                            val selected = year == pickedYear
+                            Surface(
+                                onClick = { pickedYear = year },
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHighest
+                            ) {
+                                Text(
+                                    text = year.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Month",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val months = Month.entries
+                    for (row in 0 until 3) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (col in 0 until 4) {
+                                val m = months[row * 4 + col]
+                                val selected = m.value == pickedMonth
+                                Surface(
+                                    onClick = { pickedMonth = m.value },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = m.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Day",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(
+                        state = rememberLazyListState(
+                            initialFirstVisibleItemIndex = (pickedDay - 3).coerceAtLeast(0)
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items((1..maxDaysInMonth).toList()) { day ->
+                            val selected = day == pickedDay
+                            val dateItem = LocalDate.of(pickedYear, pickedMonth, day)
+                            val isHol = holidaysEnabled && HolidayRepository.getHoliday(dateItem) != null
+                            Surface(
+                                onClick = { pickedDay = day },
+                                shape = CircleShape,
+                                color = when {
+                                    selected -> MaterialTheme.colorScheme.primary
+                                    isHol -> MaterialTheme.colorScheme.tertiaryContainer
+                                    else -> MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = day.toString(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected || isHol) FontWeight.Bold else FontWeight.Normal,
+                                        color = when {
+                                            selected -> MaterialTheme.colorScheme.onPrimary
+                                            isHol -> MaterialTheme.colorScheme.onTertiaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(previewDate) },
+                shape = CircleShape
+            ) {
+                Text("Go to Date")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+data class HolidayVoiceProfile(
+    val id: Int,
+    val name: String,
+    val pitch: Float,
+    val speechRate: Float,
+    val chimeHz: List<Double>
+)
+
+private val TWENTY_HOLIDAY_VOICES = listOf(
+    HolidayVoiceProfile(1, "Warm Narrator", 0.96f, 0.96f, listOf(523.25, 659.25)),
+    HolidayVoiceProfile(2, "Crisp Broadcast", 1.04f, 1.05f, listOf(587.33, 739.99)),
+    HolidayVoiceProfile(3, "Calm Storyteller", 0.90f, 0.90f, listOf(440.00, 554.37)),
+    HolidayVoiceProfile(4, "Bright Morning", 1.14f, 1.03f, listOf(659.25, 880.00)),
+    HolidayVoiceProfile(5, "Deep Documentary", 0.80f, 0.92f, listOf(392.00, 493.88)),
+    HolidayVoiceProfile(6, "Gentle Guide", 1.08f, 0.94f, listOf(523.25, 783.99)),
+    HolidayVoiceProfile(7, "Studio Host", 1.00f, 1.08f, listOf(622.25, 783.99)),
+    HolidayVoiceProfile(8, "Festive Chime", 1.18f, 1.01f, listOf(698.46, 880.00)),
+    HolidayVoiceProfile(9, "Evening Calm", 0.86f, 0.88f, listOf(415.30, 523.25)),
+    HolidayVoiceProfile(10, "Expressive Reader", 1.12f, 0.98f, listOf(554.37, 659.25)),
+    HolidayVoiceProfile(11, "Classic Radio", 0.92f, 1.03f, listOf(493.88, 659.25)),
+    HolidayVoiceProfile(12, "Soft Melody", 1.16f, 0.92f, listOf(587.33, 880.00)),
+    HolidayVoiceProfile(13, "Clear Presenter", 1.02f, 1.00f, listOf(523.25, 698.46)),
+    HolidayVoiceProfile(14, "Heritage Tone", 0.84f, 0.94f, listOf(392.00, 587.33)),
+    HolidayVoiceProfile(15, "Lively Spark", 1.22f, 1.07f, listOf(659.25, 987.77)),
+    HolidayVoiceProfile(16, "Serene Bell", 0.94f, 0.89f, listOf(466.16, 622.25)),
+    HolidayVoiceProfile(17, "Podcast Voice", 0.98f, 1.06f, listOf(554.37, 739.99)),
+    HolidayVoiceProfile(18, "Sunny Greeting", 1.20f, 0.99f, listOf(698.46, 1046.50)),
+    HolidayVoiceProfile(19, "Velvet Low", 0.78f, 0.91f, listOf(349.23, 440.00)),
+    HolidayVoiceProfile(20, "Crystal Echo", 1.10f, 0.96f, listOf(622.25, 932.33))
+)
+
+/**
+ * Singleton pre-warmed TTS engine so switching voices or tapping Speak has zero cold-start lag.
+ */
+object HolidayTtsManager {
+    private var engine: TextToSpeech? = null
+    @Volatile private var isReady = false
+    private var cachedVoices: List<android.speech.tts.Voice> = emptyList()
+    private var lastAppliedVoiceName: String? = null
+    private var lastProfileIndex = -1
+    private var currentSessionToken = 0L
+
+    var isSpeakingState by mutableStateOf(false)
+        private set
+    var activeProfileState by mutableStateOf<HolidayVoiceProfile?>(null)
+        private set
+
+    fun warmUp(context: Context) {
+        if (engine != null) return
+        val appCtx = context.applicationContext
+        var ttsInstance: TextToSpeech? = null
+        ttsInstance = TextToSpeech(appCtx) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val t = ttsInstance ?: return@TextToSpeech
+                t.language = Locale.getDefault()
+                cachedVoices = runCatching {
+                    t.voices
+                        ?.filter { !it.isNetworkConnectionRequired && it.locale.language == Locale.getDefault().language }
+                        ?.sortedBy { it.name }
+                        .orEmpty()
+                }.getOrDefault(emptyList())
+                isReady = true
+                // Prime audio pipeline silently on warm-up so first user tap speaks immediately
+                t.playSilentUtterance(10L, TextToSpeech.QUEUE_FLUSH, "warmup_prime")
+            }
+        }
+        ttsInstance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId?.startsWith("holiday_tts_") == true) {
+                    isSpeakingState = true
+                }
+            }
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == "holiday_tts_end_$currentSessionToken") {
+                    isSpeakingState = false
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                isSpeakingState = false
+            }
+        })
+        engine = ttsInstance
+    }
+
+    fun speakNextRandomVoice(
+        context: Context,
+        holiday: HolidayInfo,
+        includeDescription: Boolean
+    ) {
+        if (engine == null) warmUp(context)
+        val t = engine ?: return
+
+        // Pick next random voice out of 20 without repeating previous
+        var idx = TWENTY_HOLIDAY_VOICES.indices.random()
+        if (idx == lastProfileIndex) {
+            idx = (idx + 1) % TWENTY_HOLIDAY_VOICES.size
+        }
+        lastProfileIndex = idx
+        val chosen = TWENTY_HOLIDAY_VOICES[idx]
+        activeProfileState = chosen
+
+        // Stop any ongoing speech immediately before queuing new voice
+        t.stop()
+
+        if (!isReady) return
+
+        // Only reassign voice object if target voice differs (avoids redundant native reload)
+        if (cachedVoices.isNotEmpty()) {
+            val targetVoice = cachedVoices[idx % cachedVoices.size]
+            if (targetVoice.name != lastAppliedVoiceName) {
+                runCatching {
+                    t.voice = targetVoice
+                    lastAppliedVoiceName = targetVoice.name
+                }
+            }
+        }
+
+        t.setPitch(chosen.pitch)
+        t.setSpeechRate(chosen.speechRate)
+
+        val token = System.nanoTime()
+        currentSessionToken = token
+        isSpeakingState = true
+
+        // Chunked streaming: speak short title immediately (QUEUE_FLUSH) for zero-delay start,
+        // then stream remaining clauses seamlessly (QUEUE_ADD)
+        val chunks = if (includeDescription) {
+            listOf(
+                "${holiday.title}.",
+                "${holiday.type}.",
+                holiday.importance,
+                holiday.tradition
+            )
+        } else {
+            listOf(
+                "${holiday.title}.",
+                "${holiday.type}."
+            )
+        }
+
+        chunks.forEachIndexed { index, text ->
+            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val uid = if (index == chunks.lastIndex) "holiday_tts_end_$token" else "holiday_tts_${token}_$index"
+            t.speak(text, mode, null, uid)
+        }
+    }
+
+    fun stop() {
+        currentSessionToken = 0L
+        engine?.stop()
+        isSpeakingState = false
+    }
+}
+
+@Composable
+fun HolidaySymbolCard(
+    holiday: HolidayInfo,
+    showDescription: Boolean,
+    onToggleDescription: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
+    val isSpeaking = HolidayTtsManager.isSpeakingState
+    val activeVoiceProfile = HolidayTtsManager.activeProfileState
+
+    LaunchedEffect(Unit) {
+        HolidayTtsManager.warmUp(context)
+    }
+
+    val adaptiveAccent = remember(holiday.symbol, darkTheme) {
+        if (!darkTheme) holiday.symbol.accentColor
+        else when (holiday.symbol) {
+            HolidaySymbol.CHRISTMAS_STAR -> Color(0xFFFF8A80)
+            HolidaySymbol.PATRIOTIC_FLAG -> Color(0xFFFFAB40)
+            HolidaySymbol.WHEAT_HARVEST -> Color(0xFF81C784)
+            HolidaySymbol.HERITAGE_EMBLEM -> Color(0xFFCE93D8)
+            HolidaySymbol.FESTIVE_DIYA -> Color(0xFFFFB74D)
+            HolidaySymbol.NEW_YEAR_SPARK -> Color(0xFF80DEEA)
+        }
+    }
+
+    // Stop speech automatically when switching dates
+    LaunchedEffect(holiday) {
+        if (HolidayTtsManager.isSpeakingState) {
+            HolidayTtsManager.stop()
+        }
+    }
+
+    val eyeInteraction = remember { MutableInteractionSource() }
+    val eyePressed by eyeInteraction.collectIsPressedAsState()
+    val eyeScale by animateFloatAsState(
+        targetValue = if (eyePressed) 0.78f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "EyeClickScale"
+    )
+    val eyeRotation by animateFloatAsState(
+        targetValue = if (showDescription) 0f else 180f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "EyeFlipRotation"
+    )
+
+    val speakerInteraction = remember { MutableInteractionSource() }
+    val speakerPressed by speakerInteraction.collectIsPressedAsState()
+    val speakerScale by animateFloatAsState(
+        targetValue = if (speakerPressed) 0.78f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "SpeakerClickScale"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "HolidaySymbolAnim")
+
+    val swayAngle by infiniteTransition.animateFloat(
+        initialValue = -10f,
+        targetValue = 10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1300, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "Sway"
+    )
+
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "Pulse"
+    )
+
+    val spinAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "Spin"
+    )
+
+    val ringAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.16f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "RingAlpha"
+    )
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(adaptiveAccent.copy(alpha = ringAlpha))
+                    .border(1.dp, adaptiveAccent.copy(alpha = 0.4f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = holiday.symbol.icon,
+                    contentDescription = holiday.title,
+                    tint = adaptiveAccent,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            when (holiday.symbol) {
+                                HolidaySymbol.WHEAT_HARVEST,
+                                HolidaySymbol.PATRIOTIC_FLAG -> {
+                                    rotationZ = swayAngle
+                                }
+                                HolidaySymbol.FESTIVE_DIYA -> {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                    translationY = (1f - pulseScale) * 8f
+                                }
+                                HolidaySymbol.CHRISTMAS_STAR -> {
+                                    rotationZ = spinAngle
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                                HolidaySymbol.HERITAGE_EMBLEM,
+                                HolidaySymbol.NEW_YEAR_SPARK -> {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                            }
+                        }
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    ) {
+                        Text(
+                            text = holiday.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = adaptiveAccent.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = holiday.type,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = adaptiveAccent,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    // Action controls:
+                    // 1) Speaker button: tap anytime to immediately switch to next random voice & speak
+                    // 2) Stop button (appears while speaking)
+                    // 3) Eye toggle button
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .graphicsLayer {
+                                    scaleX = speakerScale
+                                    scaleY = speakerScale
+                                }
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSpeaking) adaptiveAccent
+                                    else adaptiveAccent.copy(alpha = 0.18f)
+                                )
+                                .clickable(
+                                    interactionSource = speakerInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = {
+                                        HolidayTtsManager.speakNextRandomVoice(
+                                            context = context,
+                                            holiday = holiday,
+                                            includeDescription = showDescription
+                                        )
+                                    }
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = if (isSpeaking) "Switch random voice" else "Read holiday aloud",
+                                tint = if (isSpeaking) MaterialTheme.colorScheme.surface else adaptiveAccent,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer {
+                                        if (isSpeaking) {
+                                            scaleX = pulseScale
+                                            scaleY = pulseScale
+                                        }
+                                    }
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isSpeaking,
+                            enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .clickable { HolidayTtsManager.stop() }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Stop,
+                                    contentDescription = "Stop reading",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .graphicsLayer {
+                                    scaleX = eyeScale
+                                    scaleY = eyeScale
+                                }
+                                .clip(CircleShape)
+                                .background(adaptiveAccent.copy(alpha = 0.18f))
+                                .clickable(
+                                    interactionSource = eyeInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = onToggleDescription
+                                )
+                        ) {
+                            Crossfade(
+                                targetState = showDescription,
+                                animationSpec = tween(durationMillis = 200),
+                                label = "EyeIconCrossfade"
+                            ) { visible ->
+                                Icon(
+                                    imageVector = if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = if (visible) "Hide holiday description" else "Show holiday description",
+                                    tint = adaptiveAccent,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer {
+                                            rotationY = eyeRotation
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Full unclipped voice badge row when speaking
+                AnimatedVisibility(
+                    visible = isSpeaking && activeVoiceProfile != null,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(140))
+                ) {
+                    activeVoiceProfile?.let { voice ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = adaptiveAccent.copy(alpha = 0.18f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = null,
+                                        tint = adaptiveAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Voice #${voice.id}/20 • ${voice.name} (tap speaker to switch)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = adaptiveAccent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showDescription) {
+                    Column(
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        Text(
+                            text = holiday.importance,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.94f)
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = adaptiveAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = holiday.tradition,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DayCell(
+    date: LocalDate,
+    isSelected: Boolean,
+    isToday: Boolean,
+    holiday: HolidayInfo?,
+    dayEvents: List<CalendarEvent>,
+    layerColors: Map<CalendarLayer, Color>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isHoliday = holiday != null
+    val isSunday = date.dayOfWeek == DayOfWeek.SUNDAY
+    val holidayAccent = layerColors[CalendarLayer.HOLIDAYS] ?: Color(0xFF26A69A)
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val cellScale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.78f
+            isSelected -> 1.08f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "DayCellScale"
+    )
+
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primary
+            isHoliday -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "DayCellBg"
+    )
+
+    val haloScale = remember { Animatable(0.75f) }
+    val haloAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(isSelected) {
+        if (isSelected) {
+            haloScale.snapTo(0.8f)
+            haloAlpha.snapTo(0.45f)
+            launch {
+                haloScale.animateTo(
+                    targetValue = 1.38f,
+                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                haloAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 420, easing = LinearEasing)
+                )
+            }
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(46.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 23.dp),
+                onClick = onClick
+            )
+    ) {
+        if (haloAlpha.value > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .graphicsLayer {
+                        scaleX = haloScale.value
+                        scaleY = haloScale.value
+                        alpha = haloAlpha.value
+                    }
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .graphicsLayer {
+                    scaleX = cellScale
+                    scaleY = cellScale
+                }
+                .clip(CircleShape)
+                .background(containerColor)
+                .then(
+                    when {
+                        isToday && !isSelected -> Modifier.border(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.primary,
+                            CircleShape
+                        )
+                        isHoliday && !isSelected -> Modifier.border(
+                            1.dp,
+                            holidayAccent.copy(alpha = 0.6f),
+                            CircleShape
+                        )
+                        else -> Modifier
+                    }
+                )
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected || isToday || isHoliday) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                        isHoliday -> MaterialTheme.colorScheme.onTertiaryContainer
+                        isToday -> MaterialTheme.colorScheme.primary
+                        isSunday -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                if (dayEvents.isNotEmpty() || isHoliday) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(top = 1.dp)
+                    ) {
+                        if (isHoliday) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                        else holidayAccent
+                                    )
+                            )
+                        }
+                        dayEvents.take(if (isHoliday) 2 else 3).forEach { ev ->
+                            val dotColor = layerColors[ev.layer] ?: ev.layer.defaultColor
+                            Box(
+                                modifier = Modifier
+                                    .size(4.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                        else dotColor
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EventCardItem(
+    event: CalendarEvent,
+    layerColor: Color,
+    showDateBadge: Boolean,
+    onToggleComplete: () -> Unit,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (event.isCompleted) 0.65f else 1f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(6.dp)
+                    .fillMaxHeight()
+                    .background(layerColor)
+            )
+
+            IconButton(
+                onClick = onToggleComplete,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = if (event.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
+                    contentDescription = "Complete",
+                    tint = if (event.isCompleted) layerColor
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp)
+            ) {
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = if (event.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (event.location.isNotBlank() || event.notes.isNotBlank()) {
+                    Text(
+                        text = listOf(event.location, event.notes)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = event.layer.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = layerColor
+                    )
+                    if (showDateBadge) {
+                        Text(
+                            text = "• ${event.date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.padding(start = 6.dp)
+            ) {
+                Text(
+                    text = event.startTime,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (event.endTime.isNotBlank()) {
+                    Text(
+                        text = event.endTime,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.padding(end = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Delete Event",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EventEditorBottomSheet(
+    initialEvent: CalendarEvent?,
+    defaultDate: LocalDate,
+    defaultDurationMinutes: Int,
+    timeFeedbackEnabled: Boolean,
+    layerColors: Map<CalendarLayer, Color>,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    onSave: (CalendarEvent) -> Unit
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+
+    val defaultEndFormatted = remember(defaultDurationMinutes) {
+        LocalTime.of(10, 0).plusMinutes(defaultDurationMinutes.toLong())
+            .format(DateTimeFormatter.ofPattern("hh:mm a", Locale.US))
+    }
+
+    var title by remember { mutableStateOf(initialEvent?.title ?: "") }
+    val date by remember { mutableStateOf(initialEvent?.date ?: defaultDate) }
+    var startTime by remember { mutableStateOf(initialEvent?.startTime ?: "10:00 AM") }
+    var endTime by remember { mutableStateOf(initialEvent?.endTime ?: defaultEndFormatted) }
+    var location by remember { mutableStateOf(initialEvent?.location ?: "") }
+    var notes by remember { mutableStateOf(initialEvent?.notes ?: "") }
+    var layer by remember { mutableStateOf(initialEvent?.layer ?: CalendarLayer.MY_CALENDAR) }
+
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
+
+    var contentEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        contentEntered = true
+    }
+
+    fun smoothDismiss() {
+        scope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            if (!sheetState.isVisible) {
+                onDismiss()
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        AnimatedVisibility(
+            visible = contentEntered,
+            enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    initialOffsetY = { it / 10 }
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = if (initialEvent == null) "Create Event" else "Edit Event",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = date.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy")),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (onDelete != null) {
+                        TextButton(
+                            onClick = onDelete,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Delete")
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Event Title") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CalendarLayer.entries.filter { it != CalendarLayer.HOLIDAYS }.forEach { itemLayer ->
+                        val chipColor = layerColors[itemLayer] ?: itemLayer.defaultColor
+                        FilterChip(
+                            selected = layer == itemLayer,
+                            onClick = { layer = itemLayer },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(chipColor)
+                                )
+                            },
+                            label = { Text(itemLayer.label) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Timer:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    listOf(15, 30, 45, 60, 90).forEach { mins ->
+                        AssistChip(
+                            onClick = {
+                                TimeFeedback.playTimerSetFeedback(context, timeFeedbackEnabled)
+                                val parsedStart = runCatching {
+                                    LocalTime.parse(startTime, DateTimeFormatter.ofPattern("hh:mm a", Locale.US))
+                                }.getOrElse { LocalTime.of(10, 0) }
+                                endTime = parsedStart.plusMinutes(mins.toLong())
+                                    .format(DateTimeFormatter.ofPattern("hh:mm a", Locale.US))
+                            },
+                            label = { Text("+${mins}m") }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showStartTimePicker = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Start: $startTime", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showEndTimePicker = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("End: ${endTime.ifBlank { "None" }}", maxLines = 1)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    label = { Text("Location (optional)") },
+                    leadingIcon = { Icon(Icons.Default.Place, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { smoothDismiss() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                val saved = CalendarEvent(
+                                    id = initialEvent?.id ?: System.currentTimeMillis(),
+                                    date = date,
+                                    title = title.trim(),
+                                    startTime = startTime,
+                                    endTime = endTime,
+                                    location = location.trim(),
+                                    notes = notes.trim(),
+                                    layer = layer,
+                                    isCompleted = initialEvent?.isCompleted ?: false,
+                                    isFromGmail = initialEvent?.isFromGmail ?: false
+                                )
+                                scope.launch {
+                                    sheetState.hide()
+                                }.invokeOnCompletion {
+                                    onSave(saved)
+                                }
+                            }
+                        },
+                        enabled = title.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(50.dp)
+                    ) {
+                        Text(if (initialEvent == null) "Save Event" else "Update Event")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showStartTimePicker) {
+        Md3TimePickerDialog(
+            initialTimeStr = startTime,
+            feedbackEnabled = timeFeedbackEnabled,
+            onDismiss = { showStartTimePicker = false },
+            onConfirm = { formatted ->
+                startTime = formatted
+                showStartTimePicker = false
+            }
+        )
+    }
+
+    if (showEndTimePicker) {
+        Md3TimePickerDialog(
+            initialTimeStr = endTime,
+            feedbackEnabled = timeFeedbackEnabled,
+            onDismiss = { showEndTimePicker = false },
+            onConfirm = { formatted ->
+                endTime = formatted
+                showEndTimePicker = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Md3TimePickerDialog(
+    initialTimeStr: String,
+    feedbackEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val context = LocalContext.current
+
+    val initialLocalTime = remember(initialTimeStr) {
+        runCatching {
+            LocalTime.parse(initialTimeStr, DateTimeFormatter.ofPattern("hh:mm a", Locale.US))
+        }.getOrElse { LocalTime.of(10, 0) }
+    }
+
+    val state = rememberTimePickerState(
+        initialHour = initialLocalTime.hour,
+        initialMinute = initialLocalTime.minute,
+        is24Hour = false
+    )
+
+    var isFirstComposition by remember { mutableStateOf(true) }
+    LaunchedEffect(state.hour, state.minute) {
+        if (isFirstComposition) {
+            isFirstComposition = false
+        } else {
+            TimeFeedback.playTimeDialFeedback(context, feedbackEnabled)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                TimeFeedback.playTimerSetFeedback(context, feedbackEnabled)
+                val time = LocalTime.of(state.hour, state.minute)
+                onConfirm(time.format(DateTimeFormatter.ofPattern("hh:mm a", Locale.US)))
+            }) { Text("OK") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        text = {
+            TimePicker(state = state)
+        }
+    )
+}
