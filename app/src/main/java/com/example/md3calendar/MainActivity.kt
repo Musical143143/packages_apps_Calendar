@@ -3487,6 +3487,42 @@ object PanchangaCalculator {
     }
 }
 
+data class PanchangaVisualTheme(
+    val icon: ImageVector,
+    val badgeSymbol: String,
+    val accentColor: Color
+)
+
+private fun resolvePanchangaVisual(panchanga: DailyPanchangaInfo, darkTheme: Boolean): PanchangaVisualTheme {
+    return when {
+        panchanga.tithiEn.startsWith("Purnima") -> PanchangaVisualTheme(
+            icon = Icons.Default.Brightness7,
+            badgeSymbol = "🌕",
+            accentColor = if (darkTheme) Color(0xFFFFD54F) else Color(0xFFF57F17)
+        )
+        panchanga.tithiEn.startsWith("Amavasya") -> PanchangaVisualTheme(
+            icon = Icons.Default.NightsStay,
+            badgeSymbol = "🌑",
+            accentColor = if (darkTheme) Color(0xFFB39DDB) else Color(0xFF512DA8)
+        )
+        panchanga.tithiEn == "Ekadashi" -> PanchangaVisualTheme(
+            icon = Icons.Default.AutoAwesome,
+            badgeSymbol = "🪔",
+            accentColor = if (darkTheme) Color(0xFFFFB74D) else Color(0xFFE65100)
+        )
+        panchanga.pakshaEn.startsWith("Shukla") -> PanchangaVisualTheme(
+            icon = Icons.Default.WbSunny,
+            badgeSymbol = "🌒",
+            accentColor = if (darkTheme) Color(0xFFFFCA28) else Color(0xFFEF6C00)
+        )
+        else -> PanchangaVisualTheme(
+            icon = Icons.Default.DarkMode,
+            badgeSymbol = "🌘",
+            accentColor = if (darkTheme) Color(0xFF80DEEA) else Color(0xFF00838F)
+        )
+    }
+}
+
 @Composable
 fun DailyPanchangaCard(
     date: LocalDate,
@@ -3494,8 +3530,30 @@ fun DailyPanchangaCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
     val panchanga = remember(date) { PanchangaCalculator.compute(date) }
+    val visualTheme = remember(panchanga, darkTheme) { resolvePanchangaVisual(panchanga, darkTheme) }
     var expanded by remember { mutableStateOf(false) }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "PanchangaSymbolAnim")
+    val symbolScale by infiniteTransition.animateFloat(
+        initialValue = 0.93f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "PanchangaPulse"
+    )
+    val slowSpin by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "PanchangaSpin"
+    )
 
     Card(
         onClick = { expanded = !expanded },
@@ -3516,7 +3574,7 @@ fun DailyPanchangaCard(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header row: Panchanga title + Samvatsara/Masa + Read Aloud + Expand chevron
+            // Header row: Dynamic Lunar/Panchanga Emblem + Title + Pause/Speaker/Stop + Expand chevron
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -3524,30 +3582,48 @@ fun DailyPanchangaCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f))
+                            .background(visualTheme.accentColor.copy(alpha = 0.20f))
+                            .border(1.dp, visualTheme.accentColor.copy(alpha = 0.45f), CircleShape)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Brightness7,
-                            contentDescription = "Panchanga",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(17.dp)
+                            imageVector = visualTheme.icon,
+                            contentDescription = "Panchanga Symbol",
+                            tint = visualTheme.accentColor,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = symbolScale
+                                    scaleY = symbolScale
+                                    if (panchanga.tithiEn.startsWith("Purnima") || panchanga.pakshaEn.startsWith("Shukla")) {
+                                        rotationZ = slowSpin
+                                    }
+                                }
                         )
                     }
                     Column {
-                        Text(
-                            text = if (kannadaMode) "ದೈನಂದಿನ ಪಂಚಾಂಗ" else "Daily Panchanga",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = if (kannadaMode) "ದೈನಂದಿನ ಪಂಚಾಂಗ" else "Daily Panchanga",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = visualTheme.badgeSymbol,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                         Text(
                             text = if (kannadaMode) "${panchanga.samvatsaraKn} • ${panchanga.masaKn} ಮಾಸ"
                             else "${panchanga.samvatsaraEn} • ${panchanga.masaEn} Masa",
@@ -3566,7 +3642,6 @@ fun DailyPanchangaCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    // Pause / Resume (Play) button when Panchanga audio is active or paused
                     AnimatedVisibility(
                         visible = isPanchangaSpeaking || isPanchangaPaused,
                         enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
@@ -3592,7 +3667,6 @@ fun DailyPanchangaCard(
                         }
                     }
 
-                    // Speaker button: Start reading or switch to next random voice
                     Surface(
                         onClick = {
                             val summaryHoliday = HolidayInfo(
@@ -3618,7 +3692,7 @@ fun DailyPanchangaCard(
                         },
                         shape = CircleShape,
                         color = if (isPanchangaSpeaking || isPanchangaPaused) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                        else visualTheme.accentColor.copy(alpha = 0.18f),
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -3626,13 +3700,12 @@ fun DailyPanchangaCard(
                                 imageVector = Icons.Default.VolumeUp,
                                 contentDescription = if (isPanchangaSpeaking || isPanchangaPaused) "Switch voice" else "Read Panchanga aloud",
                                 tint = if (isPanchangaSpeaking || isPanchangaPaused) MaterialTheme.colorScheme.onSecondary
-                                else MaterialTheme.colorScheme.secondary,
+                                else visualTheme.accentColor,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
                     }
 
-                    // Stop button when playing or paused
                     AnimatedVisibility(
                         visible = isPanchangaSpeaking || isPanchangaPaused,
                         enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
@@ -3664,7 +3737,7 @@ fun DailyPanchangaCard(
                 }
             }
 
-            // Compact 4-Chip Panchanga Limb Summary (Tithi, Nakshatra, Yoga, Karana)
+            // 4 Panchanga Limb Pills with dedicated symbols
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3672,51 +3745,64 @@ fun DailyPanchangaCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PanchangaPillChip(
+                    icon = if (panchanga.pakshaEn.startsWith("Shukla")) Icons.Default.WbSunny else Icons.Default.DarkMode,
+                    iconTint = visualTheme.accentColor,
                     label = if (kannadaMode) "ತಿಥಿ" else "Tithi",
                     value = if (kannadaMode) "${panchanga.pakshaKn.substringBefore(" ")} ${panchanga.tithiKn}"
                     else "${panchanga.pakshaEn.substringBefore(" ")} ${panchanga.tithiEn}"
                 )
                 PanchangaPillChip(
+                    icon = Icons.Default.Star,
+                    iconTint = if (darkTheme) Color(0xFFCE93D8) else Color(0xFF7B1FA2),
                     label = if (kannadaMode) "ನಕ್ಷತ್ರ" else "Nakshatra",
                     value = if (kannadaMode) panchanga.nakshatraKn else panchanga.nakshatraEn
                 )
                 PanchangaPillChip(
+                    icon = Icons.Default.Spa,
+                    iconTint = if (darkTheme) Color(0xFF81C784) else Color(0xFF2E7D32),
                     label = if (kannadaMode) "ಯೋಗ" else "Yoga",
                     value = if (kannadaMode) panchanga.yogaKn else panchanga.yogaEn
                 )
                 PanchangaPillChip(
+                    icon = Icons.Default.Timelapse,
+                    iconTint = if (darkTheme) Color(0xFF4DD0E1) else Color(0xFF00838F),
                     label = if (kannadaMode) "ಕರಣ" else "Karana",
                     value = if (kannadaMode) panchanga.karanaKn else panchanga.karanaEn
                 )
             }
 
-            // Expanded Auspicious / Inauspicious Timings (Rahu Kala, Yamaganda, Gulika, Abhijit)
+            // Expanded Auspicious / Inauspicious Timings with icons
             if (expanded) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.14f)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     PanchangaTimingRow(
+                        icon = Icons.Default.Today,
                         title = if (kannadaMode) "ವಾರ (Vara)" else "Vara",
                         time = if (kannadaMode) panchanga.varaKn else panchanga.varaEn,
                         highlight = false
                     )
                     PanchangaTimingRow(
+                        icon = Icons.Default.Verified,
                         title = if (kannadaMode) "ಅಭಿಜಿತ್ ಮುಹೂರ್ತ (ಶುಭ)" else "Abhijit Muhurta (Auspicious)",
                         time = panchanga.abhijitMuhurta,
                         highlight = true
                     )
                     PanchangaTimingRow(
+                        icon = Icons.Default.Schedule,
                         title = if (kannadaMode) "ರಾಹು ಕಾಲ" else "Rahu Kala",
                         time = panchanga.rahuKala,
                         highlight = false
                     )
                     PanchangaTimingRow(
+                        icon = Icons.Default.HourglassBottom,
                         title = if (kannadaMode) "ಯಮಗಂಡ ಕಾಲ" else "Yamaganda",
                         time = panchanga.yamaganda,
                         highlight = false
                     )
                     PanchangaTimingRow(
+                        icon = Icons.Default.AccessTime,
                         title = if (kannadaMode) "ಗುಳಿಕ ಕಾಲ" else "Gulika Kala",
                         time = panchanga.gulikaKala,
                         highlight = false
@@ -3728,18 +3814,35 @@ fun DailyPanchangaCard(
 }
 
 @Composable
-private fun PanchangaPillChip(label: String, value: String) {
+private fun PanchangaPillChip(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String
+) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
     ) {
         Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = iconTint,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
@@ -3752,19 +3855,36 @@ private fun PanchangaPillChip(label: String, value: String) {
 }
 
 @Composable
-private fun PanchangaTimingRow(title: String, time: String, highlight: Boolean) {
+private fun PanchangaTimingRow(
+    icon: ImageVector,
+    title: String,
+    time: String,
+    highlight: Boolean
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
-            color = if (highlight) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlight) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
+                color = if (highlight) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+            )
+        }
         Text(
             text = time,
             style = MaterialTheme.typography.labelSmall,
