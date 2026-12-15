@@ -3820,13 +3820,16 @@ fun DayCell(
     val sundayRed = if (darkTheme) Color(0xFFFF4D4D) else Color(0xFFD50000)
     val holidayAccent = layerColors[CalendarLayer.HOLIDAYS] ?: Color(0xFF26A69A)
 
+    // Sundays use a curved-edge box (12.dp rounded corners); other days keep CircleShape
+    val cellShape = if (isSunday) RoundedCornerShape(12.dp) else CircleShape
+
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val cellScale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.78f
-            isSelected -> 1.08f
+            isPressed -> 0.80f
+            isSelected -> 1.06f
             else -> 1f
         },
         animationSpec = spring(
@@ -3840,6 +3843,7 @@ fun DayCell(
         targetValue = when {
             isSelected && isSunday -> sundayRed
             isSelected -> MaterialTheme.colorScheme.primary
+            isSunday -> sundayRed.copy(alpha = if (darkTheme) 0.14f else 0.10f)
             isHoliday -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
             else -> Color.Transparent
         },
@@ -3856,7 +3860,7 @@ fun DayCell(
             haloAlpha.snapTo(0.45f)
             launch {
                 haloScale.animateTo(
-                    targetValue = 1.38f,
+                    targetValue = 1.35f,
                     animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
                 )
             }
@@ -3873,7 +3877,7 @@ fun DayCell(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(46.dp)
-            .clip(CircleShape)
+            .clip(cellShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = false, radius = 23.dp),
@@ -3889,8 +3893,8 @@ fun DayCell(
                         scaleY = haloScale.value
                         alpha = haloAlpha.value
                     }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .clip(cellShape)
+                    .background(if (isSunday) sundayRed else MaterialTheme.colorScheme.primary)
             )
         }
 
@@ -3902,19 +3906,24 @@ fun DayCell(
                     scaleX = cellScale
                     scaleY = cellScale
                 }
-                .clip(CircleShape)
+                .clip(cellShape)
                 .background(containerColor)
                 .then(
                     when {
                         isToday && !isSelected -> Modifier.border(
                             1.5.dp,
-                            MaterialTheme.colorScheme.primary,
-                            CircleShape
+                            if (isSunday) sundayRed else MaterialTheme.colorScheme.primary,
+                            cellShape
+                        )
+                        isSunday && !isSelected -> Modifier.border(
+                            1.dp,
+                            sundayRed.copy(alpha = if (darkTheme) 0.45f else 0.35f),
+                            cellShape
                         )
                         isHoliday && !isSelected -> Modifier.border(
                             1.dp,
                             holidayAccent.copy(alpha = 0.6f),
-                            CircleShape
+                            cellShape
                         )
                         else -> Modifier
                     }
