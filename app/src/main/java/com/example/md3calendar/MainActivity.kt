@@ -1281,6 +1281,19 @@ fun Md3CalendarRoot(
                                             IconButton(onClick = { showJumpDateDialog = true }) {
                                                 Icon(Icons.Default.CalendarMonth, contentDescription = "Select date")
                                             }
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(start = 2.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { showAccountSwitcherDialog = true }
+                                            ) {
+                                                GoogleAccountAvatar(
+                                                    accountEmail = settings.activeAccount,
+                                                    customPhotoPath = settings.avatarPhotoPath,
+                                                    size = 34.dp,
+                                                    showCornerBadge = false
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1659,39 +1672,44 @@ fun Md3CalendarRoot(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = sectionHeader,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Surface(
                                 onClick = { showAccountSwitcherDialog = true },
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.wrapContentWidth()
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+                                    modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
-                                            .padding(2.dp)
-                                    ) {
-                                        GoogleGLogo(modifier = Modifier.fillMaxSize())
-                                    }
+                                    GoogleAccountAvatar(
+                                        accountEmail = settings.activeAccount,
+                                        customPhotoPath = settings.avatarPhotoPath,
+                                        size = 22.dp,
+                                        showCornerBadge = false
+                                    )
                                     Text(
                                         text = settings.activeAccount.substringBefore("@"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 96.dp)
                                     )
                                 }
                             }
