@@ -3559,11 +3559,40 @@ fun DailyPanchangaCard(
                     }
                 }
 
+                val isPanchangaSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "panchanga"
+                val isPanchangaPaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "panchanga"
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    // Read Panchanga Aloud button
+                    // Pause / Resume (Play) button when Panchanga audio is active or paused
+                    AnimatedVisibility(
+                        visible = isPanchangaSpeaking || isPanchangaPaused,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (isPanchangaSpeaking) HolidayTtsManager.pause()
+                                else HolidayTtsManager.resume(context)
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPanchangaSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPanchangaSpeaking) "Pause Panchanga" else "Resume Panchanga",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Speaker button: Start reading or switch to next random voice
                     Surface(
                         onClick = {
                             val summaryHoliday = HolidayInfo(
@@ -3583,20 +3612,46 @@ fun DailyPanchangaCard(
                                 context = context,
                                 holiday = summaryHoliday,
                                 includeDescription = true,
-                                kannadaMode = kannadaMode
+                                kannadaMode = kannadaMode,
+                                sourceId = "panchanga"
                             )
                         },
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                        modifier = Modifier.size(30.dp)
+                        color = if (isPanchangaSpeaking || isPanchangaPaused) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.VolumeUp,
-                                contentDescription = "Read Panchanga aloud",
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
+                                contentDescription = if (isPanchangaSpeaking || isPanchangaPaused) "Switch voice" else "Read Panchanga aloud",
+                                tint = if (isPanchangaSpeaking || isPanchangaPaused) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(17.dp)
                             )
+                        }
+                    }
+
+                    // Stop button when playing or paused
+                    AnimatedVisibility(
+                        visible = isPanchangaSpeaking || isPanchangaPaused,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                    ) {
+                        Surface(
+                            onClick = { HolidayTtsManager.stop() },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Stop,
+                                    contentDescription = "Stop reading",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
@@ -3762,7 +3817,17 @@ object HolidayTtsManager {
     private var lastProfileIndex = -1
     private var currentSessionToken = 0L
 
+    // Stored queue state so Pause -> Resume continues from the exact clause & voice
+    private var pendingChunks: List<String> = emptyList()
+    private var currentChunkIndex: Int = 0
+    private var activeSourceId: String? = null
+    private var activeKannadaMode: Boolean = false
+
     var isSpeakingState by mutableStateOf(false)
+        private set
+    var isPausedState by mutableStateOf(false)
+        private set
+    var activeSourceState by mutableStateOf<String?>(null)
         private set
     var activeProfileState by mutableStateOf<HolidayVoiceProfile?>(null)
         private set
@@ -3782,83 +3847,51 @@ object HolidayTtsManager {
                         .orEmpty()
                 }.getOrDefault(emptyList())
                 isReady = true
-                // Prime audio pipeline silently on warm-up so first user tap speaks immediately
                 t.playSilentUtterance(10L, TextToSpeech.QUEUE_FLUSH, "warmup_prime")
             }
         }
         ttsInstance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                if (utteranceId?.startsWith("holiday_tts_") == true) {
-                    isSpeakingState = true
+                if (utteranceId?.startsWith("tts_chunk_") == true) {
+                    val parts = utteranceId.split("_")
+                    val token = parts.getOrNull(2)?.toLongOrNull()
+                    val idx = parts.getOrNull(3)?.toIntOrNull()
+                    if (token == currentSessionToken && idx != null) {
+                        currentChunkIndex = idx
+                        isSpeakingState = true
+                        isPausedState = false
+                    }
                 }
             }
+
             override fun onDone(utteranceId: String?) {
-                if (utteranceId == "holiday_tts_end_$currentSessionToken") {
-                    isSpeakingState = false
+                if (utteranceId?.startsWith("tts_chunk_") == true) {
+                    val parts = utteranceId.split("_")
+                    val token = parts.getOrNull(2)?.toLongOrNull()
+                    val idx = parts.getOrNull(3)?.toIntOrNull()
+                    if (token == currentSessionToken && idx != null && idx >= pendingChunks.lastIndex && !isPausedState) {
+                        isSpeakingState = false
+                        isPausedState = false
+                        activeSourceState = null
+                        currentChunkIndex = 0
+                    }
                 }
             }
+
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                isSpeakingState = false
+                if (!isPausedState) {
+                    isSpeakingState = false
+                    activeSourceState = null
+                }
             }
         })
         engine = ttsInstance
     }
 
-    fun speakNextRandomVoice(
-        context: Context,
-        holiday: HolidayInfo,
-        includeDescription: Boolean,
-        kannadaMode: Boolean = false
-    ) {
-        if (engine == null) warmUp(context)
-        val t = engine ?: return
-
-        // Pick next random voice out of 20 without repeating previous
-        var idx = TWENTY_HOLIDAY_VOICES.indices.random()
-        if (idx == lastProfileIndex) {
-            idx = (idx + 1) % TWENTY_HOLIDAY_VOICES.size
-        }
-        lastProfileIndex = idx
-        val chosen = TWENTY_HOLIDAY_VOICES[idx]
-        activeProfileState = chosen
-
-        // Stop any ongoing speech immediately before queuing new voice
-        t.stop()
-
-        if (!isReady) return
-
-        // Only reassign voice object if target voice differs (avoids redundant native reload)
-        if (cachedVoices.isNotEmpty()) {
-            val targetVoice = cachedVoices[idx % cachedVoices.size]
-            if (targetVoice.name != lastAppliedVoiceName) {
-                runCatching {
-                    t.voice = targetVoice
-                    lastAppliedVoiceName = targetVoice.name
-                }
-            }
-        }
-
-        t.setPitch(chosen.pitch)
-        t.setSpeechRate(chosen.speechRate)
-
-        val token = System.nanoTime()
-        currentSessionToken = token
-        isSpeakingState = true
-
-        // Switch TTS locale between Kannada (kn-IN) and default English
-        val targetLocale = if (kannadaMode) Locale("kn", "IN") else Locale.getDefault()
-        if (t.isLanguageAvailable(targetLocale) >= TextToSpeech.LANG_AVAILABLE) {
-            t.language = targetLocale
-        } else {
-            t.language = Locale.getDefault()
-        }
-
+    private fun buildChunks(holiday: HolidayInfo, includeDescription: Boolean, kannadaMode: Boolean): List<String> {
         val localized = if (kannadaMode) KannadaCalendarHelper.localizeHoliday(holiday) else null
-
-        // Chunked streaming: speak short title immediately (QUEUE_FLUSH) for zero-delay start,
-        // then stream remaining clauses seamlessly (QUEUE_ADD)
-        val chunks = if (localized != null) {
+        return if (localized != null) {
             if (includeDescription) {
                 listOf(localized.title, localized.type, localized.importance, localized.tradition)
             } else {
@@ -3871,11 +3904,97 @@ object HolidayTtsManager {
                 listOf("${holiday.title}.", "${holiday.type}.")
             }
         }
+    }
 
-        chunks.forEachIndexed { index, text ->
-            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val uid = if (index == chunks.lastIndex) "holiday_tts_end_$token" else "holiday_tts_${token}_$index"
-            t.speak(text, mode, null, uid)
+    private fun applyVoiceProfile(t: TextToSpeech, profileIndex: Int, kannadaMode: Boolean) {
+        val chosen = TWENTY_HOLIDAY_VOICES[profileIndex]
+        activeProfileState = chosen
+
+        val targetLocale = if (kannadaMode) Locale("kn", "IN") else Locale.getDefault()
+        if (t.isLanguageAvailable(targetLocale) >= TextToSpeech.LANG_AVAILABLE) {
+            t.language = targetLocale
+        } else {
+            t.language = Locale.getDefault()
+        }
+
+        if (cachedVoices.isNotEmpty()) {
+            val targetVoice = cachedVoices[profileIndex % cachedVoices.size]
+            if (targetVoice.name != lastAppliedVoiceName) {
+                runCatching {
+                    t.voice = targetVoice
+                    lastAppliedVoiceName = targetVoice.name
+                }
+            }
+        }
+        t.setPitch(chosen.pitch)
+        t.setSpeechRate(chosen.speechRate)
+    }
+
+    private fun enqueueFromIndex(t: TextToSpeech, startIdx: Int) {
+        if (pendingChunks.isEmpty() || startIdx !in pendingChunks.indices) {
+            stop()
+            return
+        }
+        val token = System.nanoTime()
+        currentSessionToken = token
+        isSpeakingState = true
+        isPausedState = false
+
+        for (i in startIdx until pendingChunks.size) {
+            val mode = if (i == startIdx) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            t.speak(pendingChunks[i], mode, null, "tts_chunk_${token}_$i")
+        }
+    }
+
+    fun speakNextRandomVoice(
+        context: Context,
+        holiday: HolidayInfo,
+        includeDescription: Boolean,
+        kannadaMode: Boolean = false,
+        sourceId: String = "holiday"
+    ) {
+        if (engine == null) warmUp(context)
+        val t = engine ?: return
+
+        var idx = TWENTY_HOLIDAY_VOICES.indices.random()
+        if (idx == lastProfileIndex) {
+            idx = (idx + 1) % TWENTY_HOLIDAY_VOICES.size
+        }
+        lastProfileIndex = idx
+
+        currentSessionToken = 0L
+        t.stop()
+
+        if (!isReady) return
+
+        activeSourceId = sourceId
+        activeSourceState = sourceId
+        activeKannadaMode = kannadaMode
+        pendingChunks = buildChunks(holiday, includeDescription, kannadaMode)
+        currentChunkIndex = 0
+
+        applyVoiceProfile(t, idx, kannadaMode)
+        enqueueFromIndex(t, 0)
+    }
+
+    fun pause() {
+        val t = engine ?: return
+        if (isSpeakingState && !isPausedState) {
+            // Invalidate current token before t.stop() so onDone/onError don't clear paused state
+            currentSessionToken = 0L
+            t.stop()
+            isSpeakingState = false
+            isPausedState = true
+        }
+    }
+
+    fun resume(context: Context) {
+        if (engine == null) warmUp(context)
+        val t = engine ?: return
+        if (isPausedState && pendingChunks.isNotEmpty() && isReady) {
+            val profileIdx = lastProfileIndex.coerceIn(0, TWENTY_HOLIDAY_VOICES.lastIndex)
+            applyVoiceProfile(t, profileIdx, activeKannadaMode)
+            enqueueFromIndex(t, currentChunkIndex.coerceIn(0, pendingChunks.lastIndex))
         }
     }
 
@@ -3883,6 +4002,11 @@ object HolidayTtsManager {
         currentSessionToken = 0L
         engine?.stop()
         isSpeakingState = false
+        isPausedState = false
+        activeSourceState = null
+        activeSourceId = null
+        pendingChunks = emptyList()
+        currentChunkIndex = 0
     }
 }
 
@@ -3896,7 +4020,8 @@ fun HolidaySymbolCard(
 ) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
-    val isSpeaking = HolidayTtsManager.isSpeakingState
+    val isSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "holiday"
+    val isPaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "holiday"
     val activeVoiceProfile = HolidayTtsManager.activeProfileState
 
     LaunchedEffect(Unit) {
@@ -3917,7 +4042,7 @@ fun HolidaySymbolCard(
 
     // Stop speech automatically when switching dates
     LaunchedEffect(holiday) {
-        if (HolidayTtsManager.isSpeakingState) {
+        if (HolidayTtsManager.isSpeakingState || HolidayTtsManager.isPausedState) {
             HolidayTtsManager.stop()
         }
     }
@@ -4097,6 +4222,33 @@ fun HolidaySymbolCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        // Pause / Play (Resume) button when Holiday TTS is active or paused
+                        AnimatedVisibility(
+                            visible = isSpeaking || isPaused,
+                            enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable {
+                                        if (isSpeaking) HolidayTtsManager.pause()
+                                        else HolidayTtsManager.resume(context)
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = if (isSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isSpeaking) "Pause reading" else "Resume reading",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        // Speaker button: Start reading or switch to next random voice
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -4107,7 +4259,7 @@ fun HolidaySymbolCard(
                                 }
                                 .clip(CircleShape)
                                 .background(
-                                    if (isSpeaking) adaptiveAccent
+                                    if (isSpeaking || isPaused) adaptiveAccent
                                     else adaptiveAccent.copy(alpha = 0.18f)
                                 )
                                 .clickable(
@@ -4118,15 +4270,16 @@ fun HolidaySymbolCard(
                                             context = context,
                                             holiday = holiday,
                                             includeDescription = showDescription,
-                                            kannadaMode = kannadaMode
+                                            kannadaMode = kannadaMode,
+                                            sourceId = "holiday"
                                         )
                                     }
                                 )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.VolumeUp,
-                                contentDescription = if (isSpeaking) "Switch random voice" else "Read holiday aloud",
-                                tint = if (isSpeaking) MaterialTheme.colorScheme.surface else adaptiveAccent,
+                                contentDescription = if (isSpeaking || isPaused) "Switch random voice" else "Read holiday aloud",
+                                tint = if (isSpeaking || isPaused) MaterialTheme.colorScheme.surface else adaptiveAccent,
                                 modifier = Modifier
                                     .size(18.dp)
                                     .graphicsLayer {
@@ -4139,7 +4292,7 @@ fun HolidaySymbolCard(
                         }
 
                         AnimatedVisibility(
-                            visible = isSpeaking,
+                            visible = isSpeaking || isPaused,
                             enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
                             exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
                         ) {
@@ -4196,9 +4349,9 @@ fun HolidaySymbolCard(
                     }
                 }
 
-                // Full unclipped voice badge row when speaking
+                // Full unclipped voice badge row when speaking or paused
                 AnimatedVisibility(
-                    visible = isSpeaking && activeVoiceProfile != null,
+                    visible = (isSpeaking || isPaused) && activeVoiceProfile != null,
                     enter = fadeIn(tween(180)) + expandVertically(tween(180)),
                     exit = fadeOut(tween(140)) + shrinkVertically(tween(140))
                 ) {
@@ -4218,13 +4371,14 @@ fun HolidaySymbolCard(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.GraphicEq,
+                                        imageVector = if (isPaused) Icons.Default.PauseCircle else Icons.Default.GraphicEq,
                                         contentDescription = null,
                                         tint = adaptiveAccent,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = "Voice #${voice.id}/20 • ${voice.name} (tap speaker to switch)",
+                                        text = if (isPaused) "Paused • Voice #${voice.id}/20 (${voice.name})"
+                                        else "Voice #${voice.id}/20 • ${voice.name}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Medium,
                                         color = adaptiveAccent,
