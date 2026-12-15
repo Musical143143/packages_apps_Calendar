@@ -1750,6 +1750,12 @@ fun Md3CalendarRoot(
                         val selectedHoliday = remember(selectedDate, holidaysEnabled) {
                             if (holidaysEnabled) HolidayRepository.getHoliday(selectedDate) else null
                         }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
                         AnimatedVisibility(
                             visible = selectedHoliday != null && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
                             enter = fadeIn(tween(240)) + expandVertically(tween(240)),
@@ -1890,7 +1896,7 @@ fun Md3CalendarRoot(
                             ) { isEmpty ->
                                 if (isEmpty) {
                                     Box(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 560.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1915,6 +1921,7 @@ fun Md3CalendarRoot(
                                     }
                                 } else {
                                     LazyColumn(
+                                userScrollEnabled = false,
                                         modifier = Modifier.fillMaxSize(),
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         contentPadding = PaddingValues(bottom = 88.dp)
@@ -1948,7 +1955,8 @@ fun Md3CalendarRoot(
                                 }
                             }
                         }
-                    }
+                                            }
+}
                 }
             }
         }
@@ -3737,38 +3745,50 @@ fun DailyPanchangaCard(
                 }
             }
 
-            // 4 Panchanga Limb Pills with dedicated symbols
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Clean 2x2 Grid for all 4 Panchanga Limbs (prevents horizontal clipping on Holiday dates)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                PanchangaPillChip(
-                    icon = if (panchanga.pakshaEn.startsWith("Shukla")) Icons.Default.WbSunny else Icons.Default.DarkMode,
-                    iconTint = visualTheme.accentColor,
-                    label = if (kannadaMode) "ತಿಥಿ" else "Tithi",
-                    value = if (kannadaMode) "${panchanga.pakshaKn.substringBefore(" ")} ${panchanga.tithiKn}"
-                    else "${panchanga.pakshaEn.substringBefore(" ")} ${panchanga.tithiEn}"
-                )
-                PanchangaPillChip(
-                    icon = Icons.Default.Star,
-                    iconTint = if (darkTheme) Color(0xFFCE93D8) else Color(0xFF7B1FA2),
-                    label = if (kannadaMode) "ನಕ್ಷತ್ರ" else "Nakshatra",
-                    value = if (kannadaMode) panchanga.nakshatraKn else panchanga.nakshatraEn
-                )
-                PanchangaPillChip(
-                    icon = Icons.Default.Spa,
-                    iconTint = if (darkTheme) Color(0xFF81C784) else Color(0xFF2E7D32),
-                    label = if (kannadaMode) "ಯೋಗ" else "Yoga",
-                    value = if (kannadaMode) panchanga.yogaKn else panchanga.yogaEn
-                )
-                PanchangaPillChip(
-                    icon = Icons.Default.Timelapse,
-                    iconTint = if (darkTheme) Color(0xFF4DD0E1) else Color(0xFF00838F),
-                    label = if (kannadaMode) "ಕರಣ" else "Karana",
-                    value = if (kannadaMode) panchanga.karanaKn else panchanga.karanaEn
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PanchangaPillChip(
+                        icon = if (panchanga.pakshaEn.startsWith("Shukla")) Icons.Default.WbSunny else Icons.Default.DarkMode,
+                        iconTint = visualTheme.accentColor,
+                        label = if (kannadaMode) "ತಿಥಿ" else "Tithi",
+                        value = if (kannadaMode) "${panchanga.pakshaKn.substringBefore(" ")} ${panchanga.tithiKn}"
+                        else "${panchanga.pakshaEn.substringBefore(" ")} ${panchanga.tithiEn}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    PanchangaPillChip(
+                        icon = Icons.Default.Star,
+                        iconTint = if (darkTheme) Color(0xFFCE93D8) else Color(0xFF7B1FA2),
+                        label = if (kannadaMode) "ನಕ್ಷತ್ರ" else "Nakshatra",
+                        value = if (kannadaMode) panchanga.nakshatraKn else panchanga.nakshatraEn,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PanchangaPillChip(
+                        icon = Icons.Default.Spa,
+                        iconTint = if (darkTheme) Color(0xFF81C784) else Color(0xFF2E7D32),
+                        label = if (kannadaMode) "ಯೋಗ" else "Yoga",
+                        value = if (kannadaMode) panchanga.yogaKn else panchanga.yogaEn,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PanchangaPillChip(
+                        icon = Icons.Default.Timelapse,
+                        iconTint = if (darkTheme) Color(0xFF4DD0E1) else Color(0xFF00838F),
+                        label = if (kannadaMode) "ಕರಣ" else "Karana",
+                        value = if (kannadaMode) panchanga.karanaKn else panchanga.karanaEn,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             // Expanded Auspicious / Inauspicious Timings with icons
@@ -3818,13 +3838,15 @@ private fun PanchangaPillChip(
     icon: ImageVector,
     iconTint: Color,
     label: String,
-    value: String
+    value: String,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -3839,16 +3861,19 @@ private fun PanchangaPillChip(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
                     color = iconTint,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(1.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
