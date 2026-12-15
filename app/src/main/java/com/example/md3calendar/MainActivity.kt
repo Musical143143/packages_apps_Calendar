@@ -1543,20 +1543,39 @@ fun Md3CalendarRoot(
                                                         color = MaterialTheme.colorScheme.primary
                                                     )
                                                 }
+                                                val isDark = isSystemInDarkTheme()
+                                                val sundayHeaderRed = if (isDark) Color(0xFFFF4D4D) else Color(0xFFD50000)
                                                 orderedDays.forEach { day ->
-                                                    Text(
-                                                        text = if (settings.kannadaModeEnabled) {
-                                                            KannadaCalendarHelper.getKannadaWeekdayShort(day)
-                                                        } else {
-                                                            day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
-                                                        },
-                                                        modifier = Modifier.weight(1f),
-                                                        textAlign = TextAlign.Center,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = if (day == DayOfWeek.SUNDAY) (if (isSystemInDarkTheme()) Color(0xFFFF4D4D) else Color(0xFFD50000))
-                                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
+                                                    val isSun = day == DayOfWeek.SUNDAY
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = if (isSun) {
+                                                                Modifier
+                                                                    .size(width = 34.dp, height = 26.dp)
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(sundayHeaderRed.copy(alpha = if (isDark) 0.16f else 0.10f))
+                                                                    .border(1.dp, sundayHeaderRed.copy(alpha = if (isDark) 0.45f else 0.35f), RoundedCornerShape(10.dp))
+                                                            } else {
+                                                                Modifier.height(26.dp)
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                text = if (settings.kannadaModeEnabled) {
+                                                                    KannadaCalendarHelper.getKannadaWeekdayShort(day)
+                                                                } else {
+                                                                    day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                                                                },
+                                                                textAlign = TextAlign.Center,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (isSun) FontWeight.Bold else FontWeight.SemiBold,
+                                                                color = if (isSun) sundayHeaderRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
 
@@ -1626,12 +1645,33 @@ fun Md3CalendarRoot(
                                                         modifier = Modifier.weight(1f),
                                                         horizontalAlignment = Alignment.CenterHorizontally
                                                     ) {
-                                                        Text(
-                                                            text = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = if (date.dayOfWeek == DayOfWeek.SUNDAY) (if (isSystemInDarkTheme()) Color(0xFFFF4D4D) else Color(0xFFD50000))
-                                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
+                                                        val isDarkWeek = isSystemInDarkTheme()
+                                                        val sunWeekRed = if (isDarkWeek) Color(0xFFFF4D4D) else Color(0xFFD50000)
+                                                        val isSunWeek = date.dayOfWeek == DayOfWeek.SUNDAY
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = if (isSunWeek) {
+                                                                Modifier
+                                                                    .padding(bottom = 2.dp)
+                                                                    .size(width = 32.dp, height = 22.dp)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(sunWeekRed.copy(alpha = if (isDarkWeek) 0.16f else 0.10f))
+                                                                    .border(1.dp, sunWeekRed.copy(alpha = if (isDarkWeek) 0.45f else 0.35f), RoundedCornerShape(8.dp))
+                                                            } else {
+                                                                Modifier.padding(bottom = 2.dp).height(22.dp)
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                text = if (settings.kannadaModeEnabled) {
+                                                                    KannadaCalendarHelper.getKannadaWeekdayShort(date.dayOfWeek)
+                                                                } else {
+                                                                    date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                                                                },
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = if (isSunWeek) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isSunWeek) sunWeekRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
                                                         DayCell(
                                                             date = date,
                                                             isSelected = date == selectedDate,
