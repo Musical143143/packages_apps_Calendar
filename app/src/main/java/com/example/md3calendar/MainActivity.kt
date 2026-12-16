@@ -1947,31 +1947,56 @@ fun Md3CalendarRoot(
                                 label = "EventListFade"
                             ) { isEmpty ->
                                 if (isEmpty) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 560.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(
-                                                imageVector = if (searchActive) Icons.Default.SearchOff else Icons.Default.EventAvailable,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(44.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = if (searchActive) "No matching events" else "No events scheduled",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = "Tap + New Event or check visible calendars in menu",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                            )
-                                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 96.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.EventAvailable,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
-                                } else {
+                                }
+                                Text(
+                                    text = if (settings.kannadaModeEnabled) "ಯಾವುದೇ ಕಾರ್ಯಕ್ರಮಗಳಿಲ್ಲ" else "No events scheduled",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = if (settings.kannadaModeEnabled) {
+                                        "ಹೊಸ ಕಾರ್ಯಕ್ರಮ ಸೇರಿಸಲು + New Event ಒತ್ತಿರಿ"
+                                    } else {
+                                        "Tap + New Event below or toggle calendar layers"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    } else {
                                     LazyColumn(
                                 userScrollEnabled = false,
                                         modifier = Modifier.fillMaxSize(),
