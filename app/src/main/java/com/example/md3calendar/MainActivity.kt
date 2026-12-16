@@ -1960,8 +1960,6 @@ fun Md3CalendarRoot(
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(104.dp))
-
                         val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
                             0L -> "Today"
                             1L -> "Tomorrow"
@@ -2030,7 +2028,7 @@ fun Md3CalendarRoot(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 96.dp)
+                                .padding(top = 2.dp, bottom = 12.dp)
                         ) {
                             Column(
                                 modifier = Modifier
