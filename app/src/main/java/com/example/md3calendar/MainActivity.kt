@@ -791,7 +791,11 @@ data class AppSettingsState(
     val showPanchangaCard: Boolean = true,
     val panchangaAutoExpand: Boolean = false,
     val showWeatherCard: Boolean = true,
-    val defaultWeatherCityIndex: Int = -1,
+    val weatherUseCustomLocation: Boolean = false,
+    val weatherCustomNameEn: String = "",
+    val weatherCustomNameKn: String = "",
+    val weatherCustomLat: Double = 0.0,
+    val weatherCustomLon: Double = 0.0,
     val weatherUseFahrenheit: Boolean = false,
     val showPrajavaniQuoteCard: Boolean = true,
     val prajavaniLiveFetchEnabled: Boolean = true,
@@ -861,7 +865,11 @@ object AppStorage {
                 showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
                 panchangaAutoExpand = obj.optBoolean("panchangaAutoExpand", false),
                 showWeatherCard = obj.optBoolean("showWeatherCard", true),
-                defaultWeatherCityIndex = if (obj.optBoolean("weatherLiveDefaultMigrated_v3", false)) obj.optInt("defaultWeatherCityIndex", -1) else -1,
+                weatherUseCustomLocation = obj.optBoolean("weatherUseCustomLocation", false),
+                weatherCustomNameEn = obj.optString("weatherCustomNameEn", ""),
+                weatherCustomNameKn = obj.optString("weatherCustomNameKn", ""),
+                weatherCustomLat = obj.optDouble("weatherCustomLat", 0.0),
+                weatherCustomLon = obj.optDouble("weatherCustomLon", 0.0),
                 weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
                 showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
                 prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
@@ -889,8 +897,11 @@ object AppStorage {
             put("showPanchangaCard", state.showPanchangaCard)
             put("panchangaAutoExpand", state.panchangaAutoExpand)
             put("showWeatherCard", state.showWeatherCard)
-            put("defaultWeatherCityIndex", state.defaultWeatherCityIndex)
-            put("weatherLiveDefaultMigrated_v3", true)
+            put("weatherUseCustomLocation", state.weatherUseCustomLocation)
+            put("weatherCustomNameEn", state.weatherCustomNameEn)
+            put("weatherCustomNameKn", state.weatherCustomNameKn)
+            put("weatherCustomLat", state.weatherCustomLat)
+            put("weatherCustomLon", state.weatherCustomLon)
             put("weatherUseFahrenheit", state.weatherUseFahrenheit)
             put("showPrajavaniQuoteCard", state.showPrajavaniQuoteCard)
             put("prajavaniLiveFetchEnabled", state.prajavaniLiveFetchEnabled)
@@ -1815,10 +1826,34 @@ fun Md3CalendarRoot(
                         ) {
                             LiveOemWeatherCard(
                                 kannadaMode = settings.kannadaModeEnabled,
-                                defaultCityIndex = settings.defaultWeatherCityIndex,
+                                useCustomLocation = settings.weatherUseCustomLocation,
+                                customNameEn = settings.weatherCustomNameEn,
+                                customNameKn = settings.weatherCustomNameKn,
+                                customLat = settings.weatherCustomLat,
+                                customLon = settings.weatherCustomLon,
                                 useFahrenheit = settings.weatherUseFahrenheit,
-                                onCityChanged = { idx ->
-                                    onUpdateSettings(settings.copy(defaultWeatherCityIndex = idx))
+                                onSelectCustomLocation = { loc ->
+                                    val label = loc.displayLabel()
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            weatherUseCustomLocation = true,
+                                            weatherCustomNameEn = label,
+                                            weatherCustomNameKn = label,
+                                            weatherCustomLat = loc.latitude,
+                                            weatherCustomLon = loc.longitude
+                                        )
+                                    )
+                                },
+                                onResetToCurrentLocation = {
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            weatherUseCustomLocation = false,
+                                            weatherCustomNameEn = "",
+                                            weatherCustomNameKn = "",
+                                            weatherCustomLat = 0.0,
+                                            weatherCustomLon = 0.0
+                                        )
+                                    )
                                 },
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
@@ -2693,30 +2728,66 @@ fun CalendarSettingsScreen(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Default City", style = MaterialTheme.typography.bodyMedium)
-                        val cityNames = listOf(
-                            "Amarawati, KA",
-                            "Bengaluru, KA",
-                            "Belagavi, KA",
-                            "Mysuru, KA",
-                            "Hubballi, KA",
-                            "Mangaluru, KA"
-                        )
-                        val safeCityIdx = settings.defaultWeatherCityIndex.coerceIn(0, cityNames.lastIndex)
-                        FilterChip(
-                            selected = true,
-                            onClick = {
-                                val nextCity = (safeCityIdx + 1) % cityNames.size
-                                onUpdateSettings(settings.copy(defaultWeatherCityIndex = nextCity))
-                            },
-                            label = { Text(cityNames[safeCityIdx], style = MaterialTheme.typography.labelMedium) }
-                        )
-                    }
+                    var showSettingsLocationSearch by remember { mutableStateOf(false) }
+                            if (showSettingsLocationSearch) {
+                                WeatherLocationSearchDialog(
+                                    kannadaMode = settings.kannadaModeEnabled,
+                                    usingCustomLocation = settings.weatherUseCustomLocation,
+                                    onDismiss = { showSettingsLocationSearch = false },
+                                    onUseCurrentLocation = {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                weatherUseCustomLocation = false,
+                                                weatherCustomNameEn = "",
+                                                weatherCustomNameKn = "",
+                                                weatherCustomLat = 0.0,
+                                                weatherCustomLon = 0.0
+                                            )
+                                        )
+                                    },
+                                    onSelectLocation = { loc ->
+                                        val label = loc.displayLabel()
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                weatherUseCustomLocation = true,
+                                                weatherCustomNameEn = label,
+                                                weatherCustomNameKn = label,
+                                                weatherCustomLat = loc.latitude,
+                                                weatherCustomLon = loc.longitude
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Weather Location", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = if (settings.weatherUseCustomLocation && settings.weatherCustomNameEn.isNotBlank()) {
+                                            settings.weatherCustomNameEn
+                                        } else {
+                                            "Current Live GPS Location (Auto)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { showSettingsLocationSearch = true },
+                                    label = {
+                                        Text(
+                                            text = if (settings.weatherUseCustomLocation) "Search / GPS" else "Live GPS • Search",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -3155,28 +3226,64 @@ fun CalendarSettingsScreen(
                                 )
                             }
 
+                            var showSettingsLocationSearch by remember { mutableStateOf(false) }
+                            if (showSettingsLocationSearch) {
+                                WeatherLocationSearchDialog(
+                                    kannadaMode = settings.kannadaModeEnabled,
+                                    usingCustomLocation = settings.weatherUseCustomLocation,
+                                    onDismiss = { showSettingsLocationSearch = false },
+                                    onUseCurrentLocation = {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                weatherUseCustomLocation = false,
+                                                weatherCustomNameEn = "",
+                                                weatherCustomNameKn = "",
+                                                weatherCustomLat = 0.0,
+                                                weatherCustomLon = 0.0
+                                            )
+                                        )
+                                    },
+                                    onSelectLocation = { loc ->
+                                        val label = loc.displayLabel()
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                weatherUseCustomLocation = true,
+                                                weatherCustomNameEn = label,
+                                                weatherCustomNameKn = label,
+                                                weatherCustomLat = loc.latitude,
+                                                weatherCustomLon = loc.longitude
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Default City", style = MaterialTheme.typography.bodyMedium)
-                                val cityNames = listOf(
-                                    "Amarawati, KA",
-                                    "Bengaluru, KA",
-                                    "Belagavi, KA",
-                                    "Mysuru, KA",
-                                    "Hubballi, KA",
-                                    "Mangaluru, KA"
-                                )
-                                val safeCityIdx = settings.defaultWeatherCityIndex.coerceIn(0, cityNames.lastIndex)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Weather Location", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = if (settings.weatherUseCustomLocation && settings.weatherCustomNameEn.isNotBlank()) {
+                                            settings.weatherCustomNameEn
+                                        } else {
+                                            "Current Live GPS Location (Auto)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 FilterChip(
                                     selected = true,
-                                    onClick = {
-                                        val nextCity = (safeCityIdx + 1) % cityNames.size
-                                        onUpdateSettings(settings.copy(defaultWeatherCityIndex = nextCity))
-                                    },
-                                    label = { Text(cityNames[safeCityIdx], style = MaterialTheme.typography.labelSmall) }
+                                    onClick = { showSettingsLocationSearch = true },
+                                    label = {
+                                        Text(
+                                            text = if (settings.weatherUseCustomLocation) "Search / GPS" else "Live GPS • Search",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 )
                             }
 
@@ -4100,18 +4207,21 @@ data class LiveWeatherState(
     val isLive: Boolean
 )
 
+data class WeatherLocationSearchResult(
+    val name: String,
+    val admin1: String,
+    val country: String,
+    val latitude: Double,
+    val longitude: Double
+) {
+    fun displayLabel(): String {
+        val parts = listOf(name, admin1, country).filter { it.isNotBlank() }.distinct()
+        return parts.joinToString(", ")
+    }
+}
+
 object LiveOemWeatherRepository {
     private const val PREFS_NAME = "oem_live_weather_prefs"
-
-    val cities = listOf(
-        WeatherCityPreset("Anekal, KA", "ಆನೇಕಲ್, ಕರ್ನಾಟಕ", 12.7111, 77.6956),
-        WeatherCityPreset("Amarawati, KA", "ಅಮರಾವತಿ, ಕರ್ನಾಟಕ", 12.7111, 77.6956),
-        WeatherCityPreset("Bengaluru, KA", "ಬೆಂಗಳೂರು, ಕರ್ನಾಟಕ", 12.9716, 77.5946),
-        WeatherCityPreset("Belagavi, KA", "ಬೆಳಗಾವಿ, ಕರ್ನಾಟಕ", 15.8497, 74.4977),
-        WeatherCityPreset("Mysuru, KA", "ಮೈಸೂರು, ಕರ್ನಾಟಕ", 12.2958, 76.6394),
-        WeatherCityPreset("Hubballi, KA", "ಹುಬ್ಬಳ್ಳಿ, ಕರ್ನಾಟಕ", 15.3647, 75.1240),
-        WeatherCityPreset("Mangaluru, KA", "ಮಂಗಳೂರು, ಕರ್ನಾಟಕ", 12.9141, 74.8560)
-    )
 
     fun hasLocationPermission(context: Context): Boolean {
         val fine = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -4139,12 +4249,10 @@ object LiveOemWeatherRepository {
                 bestLoc = loc
             }
         }
-        // Use cached hardware location immediately if younger than 5 minutes
         if (bestLoc != null && (System.currentTimeMillis() - bestLoc.time) < 5 * 60 * 1000L) {
             return bestLoc.latitude to bestLoc.longitude
         }
 
-        // Request an active live location fix on Android 11+ (API 30+)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val enabledProviders = listOf(
                 android.location.LocationManager.NETWORK_PROVIDER,
@@ -4194,8 +4302,9 @@ object LiveOemWeatherRepository {
                         val lat = json.getDouble("latitude")
                         val lon = json.getDouble("longitude")
                         val city = json.optString("city", "").ifBlank { json.optString("region", "Current Location") }
-                        val region = json.optString("region_code", "KA").ifBlank { "IN" }
-                        Triple(lat, lon, "$city, $region")
+                        val region = json.optString("region_code", "").ifBlank { json.optString("country_code", "") }
+                        val label = if (region.isNotBlank()) "$city, $region" else city
+                        Triple(lat, lon, label)
                     } else null
                 } else null
             }.getOrNull()
@@ -4210,10 +4319,11 @@ object LiveOemWeatherRepository {
             val list = android.location.Geocoder(context, java.util.Locale.getDefault()).getFromLocation(lat, lon, 1)
             val addr = list?.firstOrNull()
             val locality = addr?.locality ?: addr?.subLocality ?: addr?.subAdminArea ?: addr?.adminArea
-            val state = addr?.adminArea ?: "KA"
+            val state = addr?.adminArea ?: addr?.countryCode ?: ""
             if (!locality.isNullOrBlank()) {
                 val shortState = if (state.contains("Karnataka", ignoreCase = true)) "KA" else state.take(12)
-                "$locality, $shortState" to "$locality, $shortState"
+                val full = if (shortState.isNotBlank()) "$locality, $shortState" else locality
+                full to full
             } else {
                 val fmt = String.format(java.util.Locale.US, "%.3f°N, %.3f°E", lat, lon)
                 "Current ($fmt)" to "ಪ್ರಸ್ತುತ ಸ್ಥಳ ($fmt)"
@@ -4224,32 +4334,95 @@ object LiveOemWeatherRepository {
         }
     }
 
-    fun getCached(context: Context, cityIndex: Int): LiveWeatherState {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val key = if (cityIndex < 0) "live_gps" else cities[cityIndex.coerceIn(0, cities.lastIndex)].nameEn
-        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Detecting Location..." else key) ?: key
-        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ಪ್ರಸ್ತುತ ಸ್ಥಳ ಪಡೆಯಲಾಗುತ್ತಿದೆ..." else key) ?: key
-        val fallbackPreset = if (cityIndex < 0) {
-            WeatherCityPreset(savedNameEn, savedNameKn, 12.7111, 77.6956)
-        } else {
-            cities[cityIndex.coerceIn(0, cities.lastIndex)]
+    suspend fun searchLocations(query: String): List<WeatherLocationSearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+                val urlStr = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=8&language=en&format=json"
+                val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                }
+                if (conn.responseCode in 200..299) {
+                    val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val root = org.json.JSONObject(raw)
+                    val arr = root.optJSONArray("results") ?: return@runCatching emptyList()
+                    val out = mutableListOf<WeatherLocationSearchResult>()
+                    for (i in 0 until arr.length()) {
+                        val item = arr.getJSONObject(i)
+                        out.add(
+                            WeatherLocationSearchResult(
+                                name = item.optString("name", ""),
+                                admin1 = item.optString("admin1", ""),
+                                country = item.optString("country", ""),
+                                latitude = item.getDouble("latitude"),
+                                longitude = item.getDouble("longitude")
+                            )
+                        )
+                    }
+                    out
+                } else emptyList()
+            }.getOrDefault(emptyList())
         }
+    }
+
+    fun getCached(
+        context: Context,
+        useCustom: Boolean,
+        customNameEn: String,
+        customNameKn: String,
+        customLat: Double,
+        customLon: Double
+    ): LiveWeatherState {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = if (useCustom && customNameEn.isNotBlank()) "custom_$customNameEn" else "live_gps"
+        val defaultEn = if (useCustom && customNameEn.isNotBlank()) customNameEn else "Detecting Current Location..."
+        val defaultKn = if (useCustom && customNameKn.isNotBlank()) customNameKn else "ಪ್ರಸ್ತುತ ಸ್ಥಳ ಪಡೆಯಲಾಗುತ್ತಿದೆ..."
+        val savedNameEn = prefs.getString("nameEn_$key", defaultEn) ?: defaultEn
+        val savedNameKn = prefs.getString("nameKn_$key", defaultKn) ?: defaultKn
+        val savedLat = java.lang.Double.longBitsToDouble(
+            prefs.getLong("lat_$key", java.lang.Double.doubleToRawLongBits(if (useCustom) customLat else 0.0))
+        )
+        val savedLon = java.lang.Double.longBitsToDouble(
+            prefs.getLong("lon_$key", java.lang.Double.doubleToRawLongBits(if (useCustom) customLon else 0.0))
+        )
         val temp = prefs.getInt("temp_$key", 24)
         val feels = prefs.getInt("feels_$key", 24)
         val hum = prefs.getInt("hum_$key", 56)
         val wind = prefs.getInt("wind_$key", 11)
         val phenIdx = prefs.getInt("phen_$key", WeatherPhenomenon.PARTLY_CLOUDY.ordinal)
         val phenomenon = WeatherPhenomenon.entries.getOrElse(phenIdx) { WeatherPhenomenon.PARTLY_CLOUDY }
-        return LiveWeatherState(fallbackPreset, temp, feels, hum, wind, phenomenon, isLive = false)
+        return LiveWeatherState(
+            city = WeatherCityPreset(savedNameEn, savedNameKn, savedLat, savedLon),
+            tempC = temp,
+            feelsLikeC = feels,
+            humidity = hum,
+            windKmh = wind,
+            phenomenon = phenomenon,
+            isLive = false
+        )
     }
 
-    suspend fun fetchLive(context: Context, cityIndex: Int): LiveWeatherState {
+    suspend fun fetchLive(
+        context: Context,
+        useCustom: Boolean,
+        customNameEn: String,
+        customNameKn: String,
+        customLat: Double,
+        customLon: Double
+    ): LiveWeatherState {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val resolvedPreset: WeatherCityPreset
             val cacheKey: String
+            val resolvedPreset: WeatherCityPreset?
 
-            if (cityIndex < 0) {
+            if (useCustom && customNameEn.isNotBlank() && (customLat != 0.0 || customLon != 0.0)) {
+                cacheKey = "custom_$customNameEn"
+                resolvedPreset = WeatherCityPreset(customNameEn, customNameKn.ifBlank { customNameEn }, customLat, customLon)
+            } else {
                 cacheKey = "live_gps"
                 val coords = resolveDeviceCoordinates(context)
                 if (coords != null) {
@@ -4258,15 +4431,25 @@ object LiveOemWeatherRepository {
                     resolvedPreset = WeatherCityPreset(labelEn, labelKn, lat, lon)
                 } else {
                     val ipLoc = resolveIpCoordinates()
-                    resolvedPreset = if (ipLoc != null) {
-                        WeatherCityPreset(ipLoc.third, ipLoc.third, ipLoc.first, ipLoc.second)
+                    if (ipLoc != null) {
+                        resolvedPreset = WeatherCityPreset(ipLoc.third, ipLoc.third, ipLoc.first, ipLoc.second)
                     } else {
-                        WeatherCityPreset("Anekal, KA", "ಆನೇಕಲ್, ಕರ್ನಾಟಕ", 12.7111, 77.6956)
+                        val cached = getCached(context, false, "", "", 0.0, 0.0)
+                        resolvedPreset = if (cached.city.lat != 0.0 || cached.city.lon != 0.0) cached.city else null
                     }
                 }
-            } else {
-                resolvedPreset = cities[cityIndex.coerceIn(0, cities.lastIndex)]
-                cacheKey = resolvedPreset.nameEn
+            }
+
+            if (resolvedPreset == null) {
+                return@withContext LiveWeatherState(
+                    city = WeatherCityPreset("Enable GPS for Live Weather", "ನೇರ ಹವಾಮಾನಕ್ಕಾಗಿ GPS ಆನ್ ಮಾಡಿ", 0.0, 0.0),
+                    tempC = 24,
+                    feelsLikeC = 24,
+                    humidity = 55,
+                    windKmh = 10,
+                    phenomenon = WeatherPhenomenon.PARTLY_CLOUDY,
+                    isLive = false
+                )
             }
 
             val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${resolvedPreset.lat}&longitude=${resolvedPreset.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&timezone=auto"
@@ -4291,6 +4474,8 @@ object LiveOemWeatherRepository {
                     prefs.edit()
                         .putString("nameEn_$cacheKey", resolvedPreset.nameEn)
                         .putString("nameKn_$cacheKey", resolvedPreset.nameKn)
+                        .putLong("lat_$cacheKey", java.lang.Double.doubleToRawLongBits(resolvedPreset.lat))
+                        .putLong("lon_$cacheKey", java.lang.Double.doubleToRawLongBits(resolvedPreset.lon))
                         .putInt("temp_$cacheKey", temp)
                         .putInt("feels_$cacheKey", feels)
                         .putInt("hum_$cacheKey", hum)
@@ -4302,27 +4487,228 @@ object LiveOemWeatherRepository {
                 } else null
             }.getOrNull()
 
-            fetched ?: getCached(context, cityIndex)
+            fetched ?: getCached(context, useCustom, customNameEn, customNameKn, customLat, customLon)
         }
     }
 }
 
 @Composable
+fun WeatherLocationSearchDialog(
+    kannadaMode: Boolean,
+    usingCustomLocation: Boolean,
+    onDismiss: () -> Unit,
+    onUseCurrentLocation: () -> Unit,
+    onSelectLocation: (WeatherLocationSearchResult) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<WeatherLocationSearchResult>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            results = emptyList()
+            isSearching = false
+            return@LaunchedEffect
+        }
+        isSearching = true
+        kotlinx.coroutines.delay(320L)
+        results = LiveOemWeatherRepository.searchLocations(trimmed)
+        isSearching = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (kannadaMode) "ಸ್ಥಳ ಹುಡುಕಿ (Weather Location)" else "Search Weather Location",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text(
+                            if (kannadaMode) "ನಗರ ಅಥವಾ ಪಟ್ಟಣದ ಹೆಸರು ಟೈಪ್ ಮಾಡಿ..."
+                            else "Type city, town, or postal code..."
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Default.LocationOn, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                )
+
+                Surface(
+                    onClick = {
+                        onUseCurrentLocation()
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (!usingCustomLocation) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (kannadaMode) "ಪ್ರಸ್ತುತ GPS ಸ್ಥಳ ಬಳಸಿ (Auto)" else "Use My Current GPS Location",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (kannadaMode) "ನೇರ ಸ್ಥಳದ ಹವಾಮಾನವನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ತೋರಿಸುತ್ತದೆ" else "Automatically detects live weather where you are",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (isSearching) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (kannadaMode) "ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ..." else "Searching locations...",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else if (results.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        results.forEach { item ->
+                            Surface(
+                                onClick = {
+                                    onSelectLocation(item)
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.displayLabel(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = String.format(java.util.Locale.US, "%.2f°, %.2f°", item.latitude, item.longitude),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (query.trim().length >= 2) {
+                    Text(
+                        text = if (kannadaMode) "ಯಾವುದೇ ಸ್ಥಳ ಕಂಡುಬಂದಿಲ್ಲ" else "No matching locations found",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (kannadaMode) "ಮುಚ್ಚಿ" else "Close")
+            }
+        }
+    )
+}
+
+@Composable
 fun LiveOemWeatherCard(
     kannadaMode: Boolean,
-    defaultCityIndex: Int = -1,
+    useCustomLocation: Boolean = false,
+    customNameEn: String = "",
+    customNameKn: String = "",
+    customLat: Double = 0.0,
+    customLon: Double = 0.0,
     useFahrenheit: Boolean = false,
-    onCityChanged: (Int) -> Unit = {},
+    onSelectCustomLocation: (WeatherLocationSearchResult) -> Unit = {},
+    onResetToCurrentLocation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
 
-    var cityIndex by remember(defaultCityIndex) {
-        mutableStateOf(defaultCityIndex.coerceIn(-1, LiveOemWeatherRepository.cities.lastIndex))
-    }
     var refreshNonce by remember { mutableStateOf(0) }
-    var weather by remember(cityIndex) { mutableStateOf(LiveOemWeatherRepository.getCached(context, cityIndex)) }
+    var showLocationSearch by remember { mutableStateOf(false) }
+    var weather by remember(useCustomLocation, customNameEn, customLat, customLon) {
+        mutableStateOf(
+            LiveOemWeatherRepository.getCached(
+                context, useCustomLocation, customNameEn, customNameKn, customLat, customLon
+            )
+        )
+    }
     var previewPhenomenon by remember { mutableStateOf<WeatherPhenomenon?>(null) }
 
     val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -4334,9 +4720,9 @@ fun LiveOemWeatherCard(
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, cityIndex) {
+    DisposableEffect(lifecycleOwner, useCustomLocation) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && cityIndex < 0) {
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !useCustomLocation) {
                 refreshNonce++
             }
         }
@@ -4344,8 +4730,8 @@ fun LiveOemWeatherCard(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(cityIndex, refreshNonce) {
-        if (cityIndex < 0 && !LiveOemWeatherRepository.hasLocationPermission(context)) {
+    LaunchedEffect(useCustomLocation, customNameEn, customLat, customLon, refreshNonce) {
+        if (!useCustomLocation && !LiveOemWeatherRepository.hasLocationPermission(context)) {
             locationPermissionLauncher.launch(
                 arrayOf(
                     android.Manifest.permission.ACCESS_FINE_LOCATION,
@@ -4354,14 +4740,31 @@ fun LiveOemWeatherCard(
             )
         }
         previewPhenomenon = null
-        weather = LiveOemWeatherRepository.fetchLive(context, cityIndex)
+        weather = LiveOemWeatherRepository.fetchLive(
+            context, useCustomLocation, customNameEn, customNameKn, customLat, customLon
+        )
+    }
+
+    if (showLocationSearch) {
+        WeatherLocationSearchDialog(
+            kannadaMode = kannadaMode,
+            usingCustomLocation = useCustomLocation,
+            onDismiss = { showLocationSearch = false },
+            onUseCurrentLocation = {
+                onResetToCurrentLocation()
+                refreshNonce++
+            },
+            onSelectLocation = { selected ->
+                onSelectCustomLocation(selected)
+                refreshNonce++
+            }
+        )
     }
 
     val activePhenomenon = previewPhenomenon ?: weather.phenomenon
     val isWeatherSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "oem_weather"
     val isWeatherPaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "oem_weather"
 
-    // Continuous 60fps multi-channel physics clocks for realistic weather phenomena
     val infiniteTransition = rememberInfiniteTransition(label = "OemWeatherRealPhysics")
     val fastPhase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -4418,14 +4821,12 @@ fun LiveOemWeatherCard(
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(topSky, bottomSky)))
         ) {
-            // Realistic Multi-Layered Atmospheric & Precipitation Physics Canvas
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.matchParentSize()
             ) {
                 val w = size.width
                 val h = size.height
 
-                // A. Thunderstorm Sky Illumination Flash
                 if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM) {
                     val flashCycle = (fastPhase * 2f) % 1f
                     if (flashCycle < 0.09f) {
@@ -4441,14 +4842,12 @@ fun LiveOemWeatherCard(
                     }
                 }
 
-                // B. Volumetric Sun Corona, Rotating Diffraction Rays & Lens Bokeh (Sunny & Partly Cloudy)
                 if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY ||
                     activePhenomenon == WeatherPhenomenon.PARTLY_CLOUDY
                 ) {
                     val sunCenter = androidx.compose.ui.geometry.Offset(w * 0.83f, h * 0.27f)
                     val coreR = if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY) 24.dp.toPx() else 19.dp.toPx()
 
-                    // Outer atmospheric scattering halo
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -4463,7 +4862,6 @@ fun LiveOemWeatherCard(
                         center = sunCenter
                     )
 
-                    // Rotating solar beams
                     val beamCount = 16
                     for (b in 0 until beamCount) {
                         val angle = Math.toRadians((b * (360.0 / beamCount)) + (slowDrift * 360.0))
@@ -4484,7 +4882,6 @@ fun LiveOemWeatherCard(
                         )
                     }
 
-                    // Crisp glowing solar disc
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color.White, Color(0xFFFFD54F)),
@@ -4495,7 +4892,6 @@ fun LiveOemWeatherCard(
                         center = sunCenter
                     )
 
-                    // Subtle diagonal lens flare bokeh circles on Clear Sunny
                     if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY) {
                         drawCircle(
                             color = Color(0xFFFFF9C4).copy(alpha = 0.14f),
@@ -4510,7 +4906,6 @@ fun LiveOemWeatherCard(
                     }
                 }
 
-                // C. Multi-Depth Volumetric Cumulus & Storm Clouds
                 if (activePhenomenon == WeatherPhenomenon.PARTLY_CLOUDY ||
                     activePhenomenon == WeatherPhenomenon.OVERCAST_CLOUDY ||
                     activePhenomenon == WeatherPhenomenon.DRIZZLE ||
@@ -4527,16 +4922,13 @@ fun LiveOemWeatherCard(
                         Triple((((slowDrift + 0.76f) * (w + 200f)) % (w + 200f)) - 100f, h * 0.15f, 0.72f)
                     )
                     layers.forEach { (cx, cy, sc) ->
-                        // Dark base shadow puff
                         drawCircle(shadowCloudTint, radius = 24.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 18.dp.toPx() * sc, cy + 7.dp.toPx() * sc))
-                        // Highlighted cumulus puffs
                         drawCircle(topCloudTint, radius = 21.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx, cy))
                         drawCircle(topCloudTint, radius = 28.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 22.dp.toPx() * sc, cy - 6.dp.toPx() * sc))
                         drawCircle(topCloudTint, radius = 20.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 44.dp.toPx() * sc, cy + 1.dp.toPx() * sc))
                     }
                 }
 
-                // D. Drifting Atmospheric Mist & Fog Plumes
                 if (activePhenomenon == WeatherPhenomenon.FOG_MIST) {
                     for (band in 0..4) {
                         val bandY = h * (0.16f + band * 0.18f)
@@ -4556,7 +4948,6 @@ fun LiveOemWeatherCard(
                     }
                 }
 
-                // E. Wind-Sheared Rain Streaks + Surface Splash Rings & Drops
                 if (activePhenomenon == WeatherPhenomenon.DRIZZLE ||
                     activePhenomenon == WeatherPhenomenon.HEAVY_RAIN ||
                     activePhenomenon == WeatherPhenomenon.THUNDERSTORM
@@ -4583,7 +4974,6 @@ fun LiveOemWeatherCard(
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
 
-                        // Splash crown / ripple ring near bottom edge on impact
                         if (prog > 0.88f && d % 4 == 0) {
                             val splashT = (prog - 0.88f) / 0.12f
                             drawOval(
@@ -4596,7 +4986,6 @@ fun LiveOemWeatherCard(
                     }
                 }
 
-                // F. Forked Jagged Lightning Bolt with Secondary Branch (Thunderstorm)
                 if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM) {
                     val boltCycle = (fastPhase * 2f) % 1f
                     if (boltCycle in 0.01f..0.12f) {
@@ -4613,13 +5002,11 @@ fun LiveOemWeatherCard(
                             lineTo(bx + 14.dp.toPx(), h * 0.62f)
                             lineTo(bx + 8.dp.toPx(), h * 0.74f)
                         }
-                        // Outer electric glow
                         drawPath(
                             path = mainBolt,
                             color = Color(0xFFFFF59D).copy(alpha = 0.45f),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                         )
-                        // White-hot core bolt + branch
                         drawPath(
                             path = mainBolt,
                             color = Color.White,
@@ -4633,7 +5020,6 @@ fun LiveOemWeatherCard(
                     }
                 }
 
-                // G. Hexagonal Crystalline Snowflakes & Ice Hail Pellets (Snow / Hail)
                 if (activePhenomenon == WeatherPhenomenon.SNOW_HAIL) {
                     for (s in 0 until 28) {
                         val sxBase = ((s * 67 + 13) % 100) / 100f * w
@@ -4643,7 +5029,6 @@ fun LiveOemWeatherCard(
                         val cy = syProg * h
 
                         if (s % 2 == 0) {
-                            // 6-armed crystalline snowflake
                             val armR = if (s % 4 == 0) 5.dp.toPx() else 3.5.dp.toPx()
                             for (arm in 0 until 3) {
                                 val aRad = Math.toRadians(arm * 60.0 + (fastPhase * 90.0))
@@ -4658,7 +5043,6 @@ fun LiveOemWeatherCard(
                                 )
                             }
                         } else {
-                            // Translucent ice hailstone pellet
                             drawCircle(
                                 color = Color(0xFFE0F7FA).copy(alpha = 0.75f),
                                 radius = 2.4.dp.toPx(),
@@ -4669,7 +5053,6 @@ fun LiveOemWeatherCard(
                 }
             }
 
-            // Foreground OEM Weather Content
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4687,12 +5070,7 @@ fun LiveOemWeatherCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
-                                onClick = {
-                                    // Cycle: -1 (Live GPS) -> 0..5 (Preset Cities) -> -1 (Live GPS)
-                                    val next = if (cityIndex >= LiveOemWeatherRepository.cities.lastIndex) -1 else cityIndex + 1
-                                    cityIndex = next
-                                    onCityChanged(next)
-                                },
+                                onClick = { showLocationSearch = true },
                                 shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.18f)
                             ) {
@@ -4702,9 +5080,9 @@ fun LiveOemWeatherCard(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (cityIndex < 0) Icons.Default.MyLocation else Icons.Default.LocationOn,
-                                        contentDescription = "Switch Location",
-                                        tint = if (cityIndex < 0) Color(0xFF80CBC4) else Color.White,
+                                        imageVector = if (!useCustomLocation) Icons.Default.MyLocation else Icons.Default.Search,
+                                        contentDescription = "Search or change location",
+                                        tint = if (!useCustomLocation) Color(0xFF80CBC4) else Color.White,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
@@ -4724,7 +5102,7 @@ fun LiveOemWeatherCard(
                                     color = Color(0xFF4CAF50).copy(alpha = 0.34f)
                                 ) {
                                     Text(
-                                        text = if (cityIndex < 0) "LIVE GPS" else "LIVE",
+                                        text = if (!useCustomLocation) "LIVE GPS" else "LIVE",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFC8E6C9),
@@ -4885,7 +5263,7 @@ fun LiveOemWeatherCard(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh live location weather",
+                                    contentDescription = "Refresh live weather",
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
