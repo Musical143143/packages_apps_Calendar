@@ -861,7 +861,7 @@ object AppStorage {
                 showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
                 panchangaAutoExpand = obj.optBoolean("panchangaAutoExpand", false),
                 showWeatherCard = obj.optBoolean("showWeatherCard", true),
-                defaultWeatherCityIndex = obj.optInt("defaultWeatherCityIndex", -1),
+                defaultWeatherCityIndex = if (obj.optBoolean("weatherLiveDefaultMigrated_v2", false)) obj.optInt("defaultWeatherCityIndex", -1) else -1,
                 weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
                 showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
                 prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
@@ -890,6 +890,7 @@ object AppStorage {
             put("panchangaAutoExpand", state.panchangaAutoExpand)
             put("showWeatherCard", state.showWeatherCard)
             put("defaultWeatherCityIndex", state.defaultWeatherCityIndex)
+            put("weatherLiveDefaultMigrated_v2", true)
             put("weatherUseFahrenheit", state.weatherUseFahrenheit)
             put("showPrajavaniQuoteCard", state.showPrajavaniQuoteCard)
             put("prajavaniLiveFetchEnabled", state.prajavaniLiveFetchEnabled)
@@ -4122,7 +4123,7 @@ object LiveOemWeatherRepository {
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun resolveDeviceCoordinates(context: Context): Pair<Double, Double>? {
+    private suspend fun resolveDeviceCoordinates(context: Context): Pair<Double, Double>? {
         if (!hasLocationPermission(context)) return null
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
         val providers = listOf(
@@ -4137,7 +4138,64 @@ object LiveOemWeatherRepository {
                 bestLoc = loc
             }
         }
+        // If cached location is fresh (< 15 minutes old), use it immediately
+        if (bestLoc != null && (System.currentTimeMillis() - bestLoc.time) < 15 * 60 * 1000L) {
+            return bestLoc.latitude to bestLoc.longitude
+        }
+
+        // Actively request a fresh single location update on Android 11+ (API 30+)
+        val activeProvider = when {
+            runCatching { lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                android.location.LocationManager.NETWORK_PROVIDER
+            runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                android.location.LocationManager.GPS_PROVIDER
+            else -> null
+        }
+
+        if (activeProvider != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val fresh = kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+                    val cancelSignal = android.os.CancellationSignal()
+                    cont.invokeOnCancellation { cancelSignal.cancel() }
+                    runCatching {
+                        lm.getCurrentLocation(
+                            activeProvider,
+                            cancelSignal,
+                            context.mainExecutor
+                        ) { location ->
+                            if (cont.isActive) cont.resume(location, null)
+                        }
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null, null)
+                    }
+                }
+            }
+            if (fresh != null) {
+                return fresh.latitude to fresh.longitude
+            }
+        }
+
         return bestLoc?.let { it.latitude to it.longitude }
+    }
+
+    private fun resolveIpCoordinates(): Triple<Double, Double, String>? {
+        return runCatching {
+            val conn = (java.net.URL("https://ipwho.is/").openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4500
+                readTimeout = 4500
+            }
+            if (conn.responseCode in 200..299) {
+                val json = org.json.JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                if (json.optBoolean("success", true)) {
+                    val lat = json.getDouble("latitude")
+                    val lon = json.getDouble("longitude")
+                    val city = json.optString("city", "").ifBlank { json.optString("region", "Live Location") }
+                    val region = json.optString("region_code", "IN")
+                    Triple(lat, lon, "$city, $region")
+                } else null
+            } else null
+        }.getOrNull()
     }
 
     private fun reverseGeocodeCity(context: Context, lat: Double, lon: Double): Pair<String, String> {
@@ -4163,8 +4221,8 @@ object LiveOemWeatherRepository {
     fun getCached(context: Context, cityIndex: Int): LiveWeatherState {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = if (cityIndex < 0) "live_gps" else cities[cityIndex.coerceIn(0, cities.lastIndex)].nameEn
-        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Live Location (GPS)" else key) ?: key
-        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ನೇರ ಸ್ಥಳ (GPS)" else key) ?: key
+        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Live Location (Fetching...)" else key) ?: key
+        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ನೇರ ಸ್ಥಳ (ಪಡೆಯಲಾಗುತ್ತಿದೆ...)" else key) ?: key
         val fallbackPreset = if (cityIndex < 0) {
             WeatherCityPreset(savedNameEn, savedNameKn, 12.7111, 77.6956)
         } else {
@@ -4193,8 +4251,12 @@ object LiveOemWeatherRepository {
                     val (labelEn, labelKn) = reverseGeocodeCity(context, lat, lon)
                     resolvedPreset = WeatherCityPreset(labelEn, labelKn, lat, lon)
                 } else {
-                    // Fallback to Amarawati coordinates if GPS fix is still warming up
-                    resolvedPreset = WeatherCityPreset("Live Location (Amarawati)", "ನೇರ ಸ್ಥಳ (ಅಮರಾವತಿ)", 12.7111, 77.6956)
+                    val ipLoc = resolveIpCoordinates()
+                    resolvedPreset = if (ipLoc != null) {
+                        WeatherCityPreset(ipLoc.third, "${ipLoc.third.substringBefore(",")} (ನೇರ ಸ್ಥಳ)", ipLoc.first, ipLoc.second)
+                    } else {
+                        WeatherCityPreset("Amarawati, KA (Live)", "ಅಮರಾವತಿ, KA (ನೇರ)", 12.7111, 77.6956)
+                    }
                 }
             } else {
                 resolvedPreset = cities[cityIndex.coerceIn(0, cities.lastIndex)]
@@ -4790,6 +4852,25 @@ fun LiveOemWeatherCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                previewPhenomenon = null
+                                refreshNonce++
+                            },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.18f),
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh live location weather",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
