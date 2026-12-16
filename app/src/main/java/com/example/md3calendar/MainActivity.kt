@@ -1786,6 +1786,73 @@ fun Md3CalendarRoot(
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
                         ) {
+
+                        // Today / Selected Day & Date Header (directly on top of Daily Panchanga)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (selectedDate == LocalDate.now()) {
+                                            if (settings.kannadaModeEnabled) {
+                                                "ಇಂದು, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                            } else {
+                                                "Today, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                                            }
+                                        } else {
+                                            selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = selectedDate.format(DateTimeFormatter.ofPattern("EEEE • MMMM d, yyyy")),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selectedDate == LocalDate.now()) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (selectedDate == LocalDate.now()) {
+                                            if (settings.kannadaModeEnabled) "ಇಂದು" else "TODAY"
+                                        } else {
+                                            if (settings.kannadaModeEnabled) "ಆಯ್ಕೆ" else "SELECTED"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selectedDate == LocalDate.now()) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
                         AnimatedVisibility(
                             visible = selectedHoliday != null && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
                             enter = fadeIn(tween(240)) + expandVertically(tween(240)),
