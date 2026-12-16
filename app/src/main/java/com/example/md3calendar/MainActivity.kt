@@ -861,7 +861,7 @@ object AppStorage {
                 showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
                 panchangaAutoExpand = obj.optBoolean("panchangaAutoExpand", false),
                 showWeatherCard = obj.optBoolean("showWeatherCard", true),
-                defaultWeatherCityIndex = if (obj.optBoolean("weatherLiveDefaultMigrated_v2", false)) obj.optInt("defaultWeatherCityIndex", -1) else -1,
+                defaultWeatherCityIndex = if (obj.optBoolean("weatherLiveDefaultMigrated_v3", false)) obj.optInt("defaultWeatherCityIndex", -1) else -1,
                 weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
                 showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
                 prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
@@ -890,7 +890,7 @@ object AppStorage {
             put("panchangaAutoExpand", state.panchangaAutoExpand)
             put("showWeatherCard", state.showWeatherCard)
             put("defaultWeatherCityIndex", state.defaultWeatherCityIndex)
-            put("weatherLiveDefaultMigrated_v2", true)
+            put("weatherLiveDefaultMigrated_v3", true)
             put("weatherUseFahrenheit", state.weatherUseFahrenheit)
             put("showPrajavaniQuoteCard", state.showPrajavaniQuoteCard)
             put("prajavaniLiveFetchEnabled", state.prajavaniLiveFetchEnabled)
@@ -4104,6 +4104,7 @@ object LiveOemWeatherRepository {
     private const val PREFS_NAME = "oem_live_weather_prefs"
 
     val cities = listOf(
+        WeatherCityPreset("Anekal, KA", "ಆನೇಕಲ್, ಕರ್ನಾಟಕ", 12.7111, 77.6956),
         WeatherCityPreset("Amarawati, KA", "ಅಮರಾವತಿ, ಕರ್ನಾಟಕ", 12.7111, 77.6956),
         WeatherCityPreset("Bengaluru, KA", "ಬೆಂಗಳೂರು, ಕರ್ನಾಟಕ", 12.9716, 77.5946),
         WeatherCityPreset("Belagavi, KA", "ಬೆಳಗಾವಿ, ಕರ್ನಾಟಕ", 15.8497, 74.4977),
@@ -4138,40 +4139,39 @@ object LiveOemWeatherRepository {
                 bestLoc = loc
             }
         }
-        // If cached location is fresh (< 15 minutes old), use it immediately
-        if (bestLoc != null && (System.currentTimeMillis() - bestLoc.time) < 15 * 60 * 1000L) {
+        // Use cached hardware location immediately if younger than 5 minutes
+        if (bestLoc != null && (System.currentTimeMillis() - bestLoc.time) < 5 * 60 * 1000L) {
             return bestLoc.latitude to bestLoc.longitude
         }
 
-        // Actively request a fresh single location update on Android 11+ (API 30+)
-        val activeProvider = when {
-            runCatching { lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                android.location.LocationManager.NETWORK_PROVIDER
-            runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+        // Request an active live location fix on Android 11+ (API 30+)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val enabledProviders = listOf(
+                android.location.LocationManager.NETWORK_PROVIDER,
                 android.location.LocationManager.GPS_PROVIDER
-            else -> null
-        }
+            ).filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
 
-        if (activeProvider != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            val fresh = kotlinx.coroutines.withTimeoutOrNull(4500L) {
-                kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
-                    val cancelSignal = android.os.CancellationSignal()
-                    cont.invokeOnCancellation { cancelSignal.cancel() }
-                    runCatching {
-                        lm.getCurrentLocation(
-                            activeProvider,
-                            cancelSignal,
-                            context.mainExecutor
-                        ) { location ->
-                            if (cont.isActive) cont.resume(location, null)
+            for (provider in enabledProviders) {
+                val fresh = kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+                        val cancelSignal = android.os.CancellationSignal()
+                        cont.invokeOnCancellation { cancelSignal.cancel() }
+                        runCatching {
+                            lm.getCurrentLocation(
+                                provider,
+                                cancelSignal,
+                                context.mainExecutor
+                            ) { location ->
+                                if (cont.isActive) cont.resume(location, null)
+                            }
+                        }.onFailure {
+                            if (cont.isActive) cont.resume(null, null)
                         }
-                    }.onFailure {
-                        if (cont.isActive) cont.resume(null, null)
                     }
                 }
-            }
-            if (fresh != null) {
-                return fresh.latitude to fresh.longitude
+                if (fresh != null) {
+                    return fresh.latitude to fresh.longitude
+                }
             }
         }
 
@@ -4179,23 +4179,29 @@ object LiveOemWeatherRepository {
     }
 
     private fun resolveIpCoordinates(): Triple<Double, Double, String>? {
-        return runCatching {
-            val conn = (java.net.URL("https://ipwho.is/").openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-            }
-            if (conn.responseCode in 200..299) {
-                val json = org.json.JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                if (json.optBoolean("success", true)) {
-                    val lat = json.getDouble("latitude")
-                    val lon = json.getDouble("longitude")
-                    val city = json.optString("city", "").ifBlank { json.optString("region", "Live Location") }
-                    val region = json.optString("region_code", "IN")
-                    Triple(lat, lon, "$city, $region")
+        val endpoints = listOf("https://ipwho.is/", "https://ipapi.co/json/")
+        for (ep in endpoints) {
+            val res = runCatching {
+                val conn = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                    setRequestProperty("User-Agent", "Md3CalendarApp/1.0")
+                }
+                if (conn.responseCode in 200..299) {
+                    val json = org.json.JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    if (json.optBoolean("success", true) && json.has("latitude") && json.has("longitude")) {
+                        val lat = json.getDouble("latitude")
+                        val lon = json.getDouble("longitude")
+                        val city = json.optString("city", "").ifBlank { json.optString("region", "Current Location") }
+                        val region = json.optString("region_code", "KA").ifBlank { "IN" }
+                        Triple(lat, lon, "$city, $region")
+                    } else null
                 } else null
-            } else null
-        }.getOrNull()
+            }.getOrNull()
+            if (res != null) return res
+        }
+        return null
     }
 
     private fun reverseGeocodeCity(context: Context, lat: Double, lon: Double): Pair<String, String> {
@@ -4203,35 +4209,35 @@ object LiveOemWeatherRepository {
             @Suppress("DEPRECATION")
             val list = android.location.Geocoder(context, java.util.Locale.getDefault()).getFromLocation(lat, lon, 1)
             val addr = list?.firstOrNull()
-            val locality = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea
-            val state = addr?.adminArea ?: "IN"
+            val locality = addr?.locality ?: addr?.subLocality ?: addr?.subAdminArea ?: addr?.adminArea
+            val state = addr?.adminArea ?: "KA"
             if (!locality.isNullOrBlank()) {
                 val shortState = if (state.contains("Karnataka", ignoreCase = true)) "KA" else state.take(12)
-                "$locality, $shortState" to "$locality (ನೇರ ಸ್ಥಳ)"
+                "$locality, $shortState" to "$locality, $shortState"
             } else {
-                val fmt = String.format(java.util.Locale.US, "%.2f°N, %.2f°E", lat, lon)
-                "Live GPS ($fmt)" to "ನೇರ GPS ಸ್ಥಳ ($fmt)"
+                val fmt = String.format(java.util.Locale.US, "%.3f°N, %.3f°E", lat, lon)
+                "Current ($fmt)" to "ಪ್ರಸ್ತುತ ಸ್ಥಳ ($fmt)"
             }
         }.getOrElse {
-            val fmt = String.format(java.util.Locale.US, "%.2f°N, %.2f°E", lat, lon)
-            "Live GPS ($fmt)" to "ನೇರ GPS ಸ್ಥಳ ($fmt)"
+            val fmt = String.format(java.util.Locale.US, "%.3f°N, %.3f°E", lat, lon)
+            "Current ($fmt)" to "ಪ್ರಸ್ತುತ ಸ್ಥಳ ($fmt)"
         }
     }
 
     fun getCached(context: Context, cityIndex: Int): LiveWeatherState {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = if (cityIndex < 0) "live_gps" else cities[cityIndex.coerceIn(0, cities.lastIndex)].nameEn
-        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Live Location (Fetching...)" else key) ?: key
-        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ನೇರ ಸ್ಥಳ (ಪಡೆಯಲಾಗುತ್ತಿದೆ...)" else key) ?: key
+        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Detecting Location..." else key) ?: key
+        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ಪ್ರಸ್ತುತ ಸ್ಥಳ ಪಡೆಯಲಾಗುತ್ತಿದೆ..." else key) ?: key
         val fallbackPreset = if (cityIndex < 0) {
             WeatherCityPreset(savedNameEn, savedNameKn, 12.7111, 77.6956)
         } else {
             cities[cityIndex.coerceIn(0, cities.lastIndex)]
         }
-        val temp = prefs.getInt("temp_$key", 26)
-        val feels = prefs.getInt("feels_$key", 27)
-        val hum = prefs.getInt("hum_$key", 58)
-        val wind = prefs.getInt("wind_$key", 12)
+        val temp = prefs.getInt("temp_$key", 24)
+        val feels = prefs.getInt("feels_$key", 24)
+        val hum = prefs.getInt("hum_$key", 56)
+        val wind = prefs.getInt("wind_$key", 11)
         val phenIdx = prefs.getInt("phen_$key", WeatherPhenomenon.PARTLY_CLOUDY.ordinal)
         val phenomenon = WeatherPhenomenon.entries.getOrElse(phenIdx) { WeatherPhenomenon.PARTLY_CLOUDY }
         return LiveWeatherState(fallbackPreset, temp, feels, hum, wind, phenomenon, isLive = false)
@@ -4253,9 +4259,9 @@ object LiveOemWeatherRepository {
                 } else {
                     val ipLoc = resolveIpCoordinates()
                     resolvedPreset = if (ipLoc != null) {
-                        WeatherCityPreset(ipLoc.third, "${ipLoc.third.substringBefore(",")} (ನೇರ ಸ್ಥಳ)", ipLoc.first, ipLoc.second)
+                        WeatherCityPreset(ipLoc.third, ipLoc.third, ipLoc.first, ipLoc.second)
                     } else {
-                        WeatherCityPreset("Amarawati, KA (Live)", "ಅಮರಾವತಿ, KA (ನೇರ)", 12.7111, 77.6956)
+                        WeatherCityPreset("Anekal, KA", "ಆನೇಕಲ್, ಕರ್ನಾಟಕ", 12.7111, 77.6956)
                     }
                 }
             } else {
@@ -4263,7 +4269,7 @@ object LiveOemWeatherRepository {
                 cacheKey = resolvedPreset.nameEn
             }
 
-            val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${resolvedPreset.lat}&longitude=${resolvedPreset.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto"
+            val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${resolvedPreset.lat}&longitude=${resolvedPreset.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&timezone=auto"
 
             val fetched = runCatching {
                 val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
@@ -4325,6 +4331,17 @@ fun LiveOemWeatherCard(
         if (grants.values.any { it }) {
             refreshNonce++
         }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, cityIndex) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && cityIndex < 0) {
+                refreshNonce++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(cityIndex, refreshNonce) {
