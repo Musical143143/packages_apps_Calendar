@@ -789,7 +789,12 @@ data class AppSettingsState(
     val showHolidayDescriptions: Boolean = true,
     val kannadaModeEnabled: Boolean = false,
     val showPanchangaCard: Boolean = true,
+    val panchangaAutoExpand: Boolean = false,
     val showWeatherCard: Boolean = true,
+    val defaultWeatherCityIndex: Int = 0,
+    val weatherUseFahrenheit: Boolean = false,
+    val showPrajavaniQuoteCard: Boolean = true,
+    val prajavaniLiveFetchEnabled: Boolean = true,
     val layerVisibility: Map<CalendarLayer, Boolean> = CalendarLayer.entries.associateWith { true },
     val layerColors: Map<CalendarLayer, Color> = CalendarLayer.entries.associateWith { it.defaultColor }
 )
@@ -854,7 +859,12 @@ object AppStorage {
                 showHolidayDescriptions = obj.optBoolean("showHolidayDescriptions", true),
                 kannadaModeEnabled = obj.optBoolean("kannadaModeEnabled", false),
                 showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
+                panchangaAutoExpand = obj.optBoolean("panchangaAutoExpand", false),
                 showWeatherCard = obj.optBoolean("showWeatherCard", true),
+                defaultWeatherCityIndex = obj.optInt("defaultWeatherCityIndex", 0),
+                weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
+                showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
+                prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
                 layerVisibility = visibility,
                 layerColors = colors
             )
@@ -877,7 +887,12 @@ object AppStorage {
             put("showHolidayDescriptions", state.showHolidayDescriptions)
             put("kannadaModeEnabled", state.kannadaModeEnabled)
             put("showPanchangaCard", state.showPanchangaCard)
+            put("panchangaAutoExpand", state.panchangaAutoExpand)
             put("showWeatherCard", state.showWeatherCard)
+            put("defaultWeatherCityIndex", state.defaultWeatherCityIndex)
+            put("weatherUseFahrenheit", state.weatherUseFahrenheit)
+            put("showPrajavaniQuoteCard", state.showPrajavaniQuoteCard)
+            put("prajavaniLiveFetchEnabled", state.prajavaniLiveFetchEnabled)
             put("layerVisibility", JSONObject().apply {
                 state.layerVisibility.forEach { (k, v) -> put(k.key, v) }
             })
@@ -1742,6 +1757,239 @@ fun Md3CalendarRoot(
                                                     }
                                                 }
                                             }
+
+                    HorizontalDivider()
+
+                    // SECTION 1: Live OEM Weather Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Live OEM Weather Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Weather Card", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Animated 8-phenomenon live sky card",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showWeatherCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showWeatherCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Default City",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val cityNames = listOf("Amarawati, KA", "Bengaluru, KA", "Belagavi, KA", "Mysuru, KA", "Hubballi, KA", "Mangaluru, KA")
+                                val safeCityIdx = settings.defaultWeatherCityIndex.coerceIn(0, cityNames.lastIndex)
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        val nextCity = (safeCityIdx + 1) % cityNames.size
+                                        onUpdateSettings(settings.copy(defaultWeatherCityIndex = nextCity))
+                                    },
+                                    label = { Text(cityNames[safeCityIdx], style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Temperature Unit",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = !settings.weatherUseFahrenheit,
+                                        onClick = { onUpdateSettings(settings.copy(weatherUseFahrenheit = false)) },
+                                        label = { Text("°C", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    FilterChip(
+                                        selected = settings.weatherUseFahrenheit,
+                                        onClick = { onUpdateSettings(settings.copy(weatherUseFahrenheit = true)) },
+                                        label = { Text("°F", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 2: Daily Panchanga (ಪಂಚಾಂಗ) Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Brightness7,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Daily Panchanga (ಪಂಚಾಂಗ) Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Daily Panchanga", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Tithi, Nakshatra, Yoga, Karana & symbols",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showPanchangaCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showPanchangaCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Auto-Expand Muhurta & Rahu Kala", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Keep Abhijit, Rahu & Yamaganda timings open",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.panchangaAutoExpand,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(panchangaAutoExpand = it)) }
+                                )
+                            }
+                        }
+                    }
+
+                    // SECTION 3: Prajavani Daily Quote (ನುಡಿಮುತ್ತು) Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FormatQuote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Prajavani Daily Quote Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Prajavani Daily Quote", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Separate Kannada Nudimuttu quote section",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showPrajavaniQuoteCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showPrajavaniQuoteCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Live Prajavani Grep Sync", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Fetch live daily quote from prajavani.net",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.prajavaniLiveFetchEnabled,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(prajavaniLiveFetchEnabled = it)) }
+                                )
+                            }
+                        }
+                    }
                                         }
 
                                         else -> {}
@@ -1787,6 +2035,7 @@ fun Md3CalendarRoot(
                             DailyPanchangaCard(
                                 date = selectedDate,
                                 kannadaMode = settings.kannadaModeEnabled,
+                                autoExpand = settings.panchangaAutoExpand,
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
@@ -3503,7 +3752,8 @@ private fun resolvePanchangaVisual(panchanga: DailyPanchangaInfo, darkTheme: Boo
 
 
 
-enum class WeatherPhenomenon(
+data class WeatherPhenomenon(
+    val ordinal: Int,
     val titleEn: String,
     val titleKn: String,
     val emoji: String,
@@ -3513,56 +3763,63 @@ enum class WeatherPhenomenon(
     val skyBottomLight: Color,
     val accentColor: Color
 ) {
-    CLEAR_SUNNY(
-        "Clear & Sunny", "ಪ್ರಖರ ಬಿಸಿಲು", "☀️",
-        Color(0xFF1A3A5C), Color(0xFF2B5876),
-        Color(0xFF1E88E5), Color(0xFF64B5F6),
-        Color(0xFFFFCA28)
-    ),
-    PARTLY_CLOUDY(
-        "Partly Cloudy", "ಭಾಗಶಃ ಮೋಡ", "⛅",
-        Color(0xFF243B55), Color(0xFF3E5879),
-        Color(0xFF42A5F5), Color(0xFF90CAF9),
-        Color(0xFFFFD54F)
-    ),
-    OVERCAST_CLOUDY(
-        "Overcast Clouds", "ಮೋಡ ಕವಿದ ವಾತಾವರಣ", "☁️",
-        Color(0xFF263238), Color(0xFF37474F),
-        Color(0xFF607D8B), Color(0xFF90A4AE),
-        Color(0xFFB0BEC5)
-    ),
-    FOG_MIST(
-        "Mist & Fog", "ದಟ್ಟ ಮಂಜು", "🌫️",
-        Color(0xFF2C3E50), Color(0xFF4A607A),
-        Color(0xFF78909C), Color(0xFFB0BEC5),
-        Color(0xFFCFD8DC)
-    ),
-    DRIZZLE(
-        "Light Drizzle", "ತುಂತುರು ಮಳೆ", "🌦️",
-        Color(0xFF1B3649), Color(0xFF2C5364),
-        Color(0xFF29B6F6), Color(0xFF81D4FA),
-        Color(0xFF4FC3F7)
-    ),
-    HEAVY_RAIN(
-        "Monsoon Rain", "ಭಾರೀ ಮಳೆ", "🌧️",
-        Color(0xFF0F2027), Color(0xFF203A43),
-        Color(0xFF1565C0), Color(0xFF42A5F5),
-        Color(0xFF29B6F6)
-    ),
-    THUNDERSTORM(
-        "Thunderstorm", "ಗುಡುಗು ಸಹಿತ ಮಳೆ", "⛈️",
-        Color(0xFF141124), Color(0xFF282142),
-        Color(0xFF311B92), Color(0xFF5E35B1),
-        Color(0xFFFFEE58)
-    ),
-    SNOW_HAIL(
-        "Hail & Frost", "ಆಲಿಕಲ್ಲು / ಹಿಮ", "❄️",
-        Color(0xFF1D3557), Color(0xFF457B9D),
-        Color(0xFF4DD0E1), Color(0xFFB2EBF2),
-        Color(0xFFE0F7FA)
-    );
-
     companion object {
+        val CLEAR_SUNNY = WeatherPhenomenon(
+            0, "Clear & Sunny", "ಪ್ರಖರ ಬಿಸಿಲು", "☀️",
+            Color(0xFF1A3A5C), Color(0xFF2B5876),
+            Color(0xFF1E88E5), Color(0xFF64B5F6),
+            Color(0xFFFFCA28)
+        )
+        val PARTLY_CLOUDY = WeatherPhenomenon(
+            1, "Partly Cloudy", "ಭಾಗಶಃ ಮೋಡ", "⛅",
+            Color(0xFF243B55), Color(0xFF3E5879),
+            Color(0xFF42A5F5), Color(0xFF90CAF9),
+            Color(0xFFFFD54F)
+        )
+        val OVERCAST_CLOUDY = WeatherPhenomenon(
+            2, "Overcast Clouds", "ಮೋಡ ಕವಿದ ವಾತಾವರಣ", "☁️",
+            Color(0xFF263238), Color(0xFF37474F),
+            Color(0xFF607D8B), Color(0xFF90A4AE),
+            Color(0xFFB0BEC5)
+        )
+        val FOG_MIST = WeatherPhenomenon(
+            3, "Mist & Fog", "ದಟ್ಟ ಮಂಜು", "🌫️",
+            Color(0xFF2C3E50), Color(0xFF4A607A),
+            Color(0xFF78909C), Color(0xFFB0BEC5),
+            Color(0xFFCFD8DC)
+        )
+        val DRIZZLE = WeatherPhenomenon(
+            4, "Light Drizzle", "ತುಂತುರು ಮಳೆ", "🌦️",
+            Color(0xFF1B3649), Color(0xFF2C5364),
+            Color(0xFF29B6F6), Color(0xFF81D4FA),
+            Color(0xFF4FC3F7)
+        )
+        val HEAVY_RAIN = WeatherPhenomenon(
+            5, "Monsoon Rain", "ಭಾರೀ ಮಳೆ", "🌧️",
+            Color(0xFF0F2027), Color(0xFF203A43),
+            Color(0xFF1565C0), Color(0xFF42A5F5),
+            Color(0xFF29B6F6)
+        )
+        val THUNDERSTORM = WeatherPhenomenon(
+            6, "Thunderstorm", "ಗುಡುಗು ಸಹಿತ ಮಳೆ", "⛈️",
+            Color(0xFF141124), Color(0xFF282142),
+            Color(0xFF311B92), Color(0xFF5E35B1),
+            Color(0xFFFFEE58)
+        )
+        val SNOW_HAIL = WeatherPhenomenon(
+            7, "Hail & Frost", "ಆಲಿಕಲ್ಲು / ಹಿಮ", "❄️",
+            Color(0xFF1D3557), Color(0xFF457B9D),
+            Color(0xFF4DD0E1), Color(0xFFB2EBF2),
+            Color(0xFFE0F7FA)
+        )
+
+        val entries = listOf(
+            CLEAR_SUNNY, PARTLY_CLOUDY, OVERCAST_CLOUDY, FOG_MIST,
+            DRIZZLE, HEAVY_RAIN, THUNDERSTORM, SNOW_HAIL
+        )
+
+        fun values(): List<WeatherPhenomenon> = entries
+
         fun fromWmoCode(code: Int): WeatherPhenomenon = when (code) {
             0 -> CLEAR_SUNNY
             1, 2 -> PARTLY_CLOUDY
@@ -3661,12 +3918,15 @@ object LiveOemWeatherRepository {
 @Composable
 fun LiveOemWeatherCard(
     kannadaMode: Boolean,
+    defaultCityIndex: Int = 0,
+    useFahrenheit: Boolean = false,
+    onCityChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
 
-    var cityIndex by remember { mutableStateOf(0) }
+    var cityIndex by remember(defaultCityIndex) { mutableStateOf(defaultCityIndex.coerceIn(0, LiveOemWeatherRepository.cities.lastIndex)) }
     var weather by remember(cityIndex) { mutableStateOf(LiveOemWeatherRepository.getCached(context, cityIndex)) }
     var previewPhenomenon by remember { mutableStateOf<WeatherPhenomenon?>(null) }
 
@@ -3899,7 +4159,7 @@ fun LiveOemWeatherCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
-                                onClick = { cityIndex = (cityIndex + 1) % LiveOemWeatherRepository.cities.size },
+                                onClick = { val next = (cityIndex + 1) % LiveOemWeatherRepository.cities.size; cityIndex = next; onCityChanged(next) },
                                 shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.16f)
                             ) {
@@ -3946,8 +4206,9 @@ fun LiveOemWeatherCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val displayTemp = if (useFahrenheit) kotlin.math.round(weather.tempC * 9.0 / 5.0 + 32).toInt() else weather.tempC
                             Text(
-                                text = "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(weather.tempC) else weather.tempC}°",
+                                text = "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(displayTemp) else displayTemp}°${if (useFahrenheit) "F" else "C"}",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -4254,6 +4515,7 @@ object PrajavaniQuoteRepository {
 fun PrajavaniDailyQuoteCard(
     date: LocalDate,
     kannadaMode: Boolean,
+    liveFetchEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -4261,9 +4523,13 @@ fun PrajavaniDailyQuoteCard(
     var quoteData by remember(date) { mutableStateOf(PrajavaniQuoteRepository.getFallbackForDate(date)) }
     var isLoading by remember(date) { mutableStateOf(true) }
 
-    LaunchedEffect(date) {
+    LaunchedEffect(date, liveFetchEnabled) {
         isLoading = true
-        quoteData = PrajavaniQuoteRepository.fetchLiveQuote(context, date, forceRefresh = false)
+        quoteData = if (liveFetchEnabled) {
+            PrajavaniQuoteRepository.fetchLiveQuote(context, date, forceRefresh = false)
+        } else {
+            PrajavaniQuoteRepository.getFallbackForDate(date)
+        }
         isLoading = false
     }
 
@@ -4468,13 +4734,14 @@ fun PrajavaniDailyQuoteCard(
 fun DailyPanchangaCard(
     date: LocalDate,
     kannadaMode: Boolean,
+    autoExpand: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
     val panchanga = remember(date) { PanchangaCalculator.compute(date) }
     val visualTheme = remember(panchanga, darkTheme) { resolvePanchangaVisual(panchanga, darkTheme) }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(autoExpand) { mutableStateOf(autoExpand) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "PanchangaSymbolAnim")
     val symbolScale by infiniteTransition.animateFloat(
