@@ -1871,6 +1871,7 @@ fun Md3CalendarRoot(
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.height(104.dp))
 
                         val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
                             0L -> "Today"
@@ -5057,101 +5058,60 @@ fun LiveOemWeatherCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // TOP ROW: Location Pill (full available width) + Action Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = { showLocationSearch = true },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.20f),
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            Surface(
-                                onClick = { showLocationSearch = true },
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.18f)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (!useCustomLocation) Icons.Default.MyLocation else Icons.Default.Search,
-                                        contentDescription = "Search or change location",
-                                        tint = if (!useCustomLocation) Color(0xFF80CBC4) else Color.White,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = if (kannadaMode) weather.city.nameKn else weather.city.nameEn,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (weather.isLive && previewPhenomenon == null) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(0xFF4CAF50).copy(alpha = 0.34f)
-                                ) {
-                                    Text(
-                                        text = if (!useCustomLocation) "LIVE GPS" else "LIVE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFC8E6C9),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (!useCustomLocation) Icons.Default.MyLocation else Icons.Default.Search,
+                                    contentDescription = "Search or change location",
+                                    tint = if (!useCustomLocation) Color(0xFF80CBC4) else Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (kannadaMode) weather.city.nameKn else weather.city.nameEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            val displayTemp = if (useFahrenheit) kotlin.math.round(weather.tempC * 9.0 / 5.0 + 32).toInt() else weather.tempC
-                            val displayFeels = if (useFahrenheit) kotlin.math.round(weather.feelsLikeC * 9.0 / 5.0 + 32).toInt() else weather.feelsLikeC
-                            Text(
-                                text = "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(displayTemp) else displayTemp}°${if (useFahrenheit) "F" else "C"}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = activePhenomenon.emoji,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = if (kannadaMode) activePhenomenon.titleKn else activePhenomenon.titleEn,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
+                        if (weather.isLive && previewPhenomenon == null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF4CAF50).copy(alpha = 0.36f)
+                            ) {
                                 Text(
-                                    text = if (kannadaMode) {
-                                        "ಅನುಭವ ${KannadaCalendarHelper.toKannadaDigits(displayFeels)}° • ತೇವಾಂಶ ${KannadaCalendarHelper.toKannadaDigits(weather.humidity)}% • ಗಾಳಿ ${KannadaCalendarHelper.toKannadaDigits(weather.windKmh)} km/h"
-                                    } else {
-                                        "Feels ${displayFeels}° • Humidity ${weather.humidity}% • Wind ${weather.windKmh} km/h"
-                                    },
+                                    text = if (!useCustomLocation) "LIVE" else "ON",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.90f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFC8E6C9),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -5173,14 +5133,14 @@ fun LiveOemWeatherCard(
                                 },
                                 shape = CircleShape,
                                 color = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (isWeatherSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = "Pause or resume weather",
                                         tint = topSky,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
@@ -5192,7 +5152,7 @@ fun LiveOemWeatherCard(
                                     title = if (kannadaMode) "${weather.city.nameKn} ಹವಾಮಾನ" else "${weather.city.nameEn} Weather",
                                     type = if (kannadaMode) activePhenomenon.titleKn else activePhenomenon.titleEn,
                                     importance = if (kannadaMode) {
-                                        "ತಾಪಮಾನ ${weather.tempC} ಡಿಗ್ರಿ ಸೆಲ್ಸಿಯಸ್, ತೇವಾಂಶ ${weather.humidity} ಪ್ರತಿಶತ, ಗಾಳಿಯ ವೇಗ ಗಂಟೆಗೆ ${weather.windKmh} ಕಿಲೋಮೀಟರ್."
+                                        "ತಾಪಮಾನ ${weather.tempC} ಡಿಗ್ರಿ ಸೆಲ್ಸಿಯಸ್, ಅನುಭವ ${weather.feelsLikeC} ಡಿಗ್ರಿ, ತೇವಾಂಶ ${weather.humidity} ಪ್ರತಿಶತ, ಗಾಳಿಯ ವೇಗ ಗಂಟೆಗೆ ${weather.windKmh} ಕಿಲೋಮೀಟರ್."
                                     } else {
                                         "Temperature ${weather.tempC} degrees Celsius, feels like ${weather.feelsLikeC} degrees, humidity ${weather.humidity} percent, wind ${weather.windKmh} kilometers per hour."
                                     },
@@ -5208,15 +5168,15 @@ fun LiveOemWeatherCard(
                                 )
                             },
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.18f),
-                            modifier = Modifier.size(30.dp)
+                            color = Color.White.copy(alpha = 0.20f),
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.VolumeUp,
                                     contentDescription = "Read weather aloud",
                                     tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -5228,25 +5188,27 @@ fun LiveOemWeatherCard(
                                 previewPhenomenon = all[nextIdx]
                             },
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.18f),
-                            modifier = Modifier.height(30.dp)
+                            color = Color.White.copy(alpha = 0.20f),
+                            modifier = Modifier.height(28.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp)
+                                modifier = Modifier.padding(horizontal = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AutoAwesome,
                                     contentDescription = "Preview all weather phenomena",
                                     tint = activePhenomenon.accentColor,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = "${activePhenomenon.ordinal + 1}/8",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -5257,15 +5219,108 @@ fun LiveOemWeatherCard(
                                 refreshNonce++
                             },
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.18f),
-                            modifier = Modifier.size(30.dp)
+                            color = Color.White.copy(alpha = 0.20f),
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
                                     contentDescription = "Refresh live weather",
                                     tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // MIDDLE ROW: Big Temperature + Full Unclipped Condition Title
+                val displayTemp = if (useFahrenheit) kotlin.math.round(weather.tempC * 9.0 / 5.0 + 32).toInt() else weather.tempC
+                val displayFeels = if (useFahrenheit) kotlin.math.round(weather.feelsLikeC * 9.0 / 5.0 + 32).toInt() else weather.feelsLikeC
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(displayTemp) else displayTemp}°${if (useFahrenheit) "F" else "C"}",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = activePhenomenon.emoji,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (kannadaMode) activePhenomenon.titleKn else activePhenomenon.titleEn,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // BOTTOM ROW: 3 Full-Width Frosted Metric Pills (Feels Like, Humidity, Wind) — zero clipping
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val unitStr = if (useFahrenheit) "°F" else "°C"
+                    val metrics = listOf(
+                        Triple(
+                            if (kannadaMode) "ಅನುಭವ" else "Feels",
+                            "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(displayFeels) else displayFeels}$unitStr",
+                            "🌡️"
+                        ),
+                        Triple(
+                            if (kannadaMode) "ತೇವಾಂಶ" else "Humidity",
+                            "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(weather.humidity) else weather.humidity}%",
+                            "💧"
+                        ),
+                        Triple(
+                            if (kannadaMode) "ಗಾಳಿ" else "Wind",
+                            "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(weather.windKmh) else weather.windKmh} km/h",
+                            "🍃"
+                        )
+                    )
+                    metrics.forEach { (label, value, iconEmoji) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.22f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "$iconEmoji $label",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
+                                )
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
                                 )
                             }
                         }
@@ -5515,7 +5570,7 @@ fun PrajavaniDailyQuoteCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (kannadaMode) "ಪ್ರಜಾವಾಣಿ ದಿನದ ನುಡಿಮುತ್ತು" else "Prajavani Daily Quote",
+                                text = if (kannadaMode) "ಪ್ರಜಾವಾಣಿ ನುಡಿಮುತ್ತು" else "Prajavani Quote",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
