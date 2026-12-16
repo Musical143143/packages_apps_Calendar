@@ -1944,6 +1944,22 @@ fun Md3CalendarRoot(
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
+
+                        AnimatedVisibility(
+                            visible = settings.showDailyRashiCard && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+                        ) {
+                            DailyRashiBhavishyaCard(
+                                date = selectedDate,
+                                kannadaMode = settings.kannadaModeEnabled,
+                                selectedRashiIndex = settings.selectedRashiIndex,
+                                onSelectRashi = { idx ->
+                                    onUpdateSettings(settings.copy(selectedRashiIndex = idx))
+                                },
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(104.dp))
 
                         val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
@@ -6567,17 +6583,17 @@ fun DailyRashiBhavishyaCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header: Custom Vector Rashi Symbol + Title + TTS Controls
+            // Top Row: Custom Vector Rashi Symbol + Full Unclipped Title + TTS Speaker Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -6590,7 +6606,7 @@ fun DailyRashiBhavishyaCard(
                             RashiVectorSymbol(
                                 rashiIndex = activeRashi.index,
                                 tint = activeRashi.accentColor,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -6600,7 +6616,7 @@ fun DailyRashiBhavishyaCard(
                             text = if (kannadaMode) {
                                 "${activeRashi.nameKn} ರಾಶಿ ಭವಿಷ್ಯ"
                             } else {
-                                "${activeRashi.nameEn} (${activeRashi.subtitleEn})"
+                                "${activeRashi.nameEn} • ${activeRashi.subtitleEn}"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -6615,8 +6631,8 @@ fun DailyRashiBhavishyaCard(
                                 "${activeRashi.nameKn} • Daily Rashi Bhavishya"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = activeRashi.accentColor,
                             fontWeight = FontWeight.SemiBold,
+                            color = activeRashi.accentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -6685,7 +6701,7 @@ fun DailyRashiBhavishyaCard(
                 }
             }
 
-            // Horizontal Scrollable Selector of All 12 Rashis with Individual Vector Symbols
+            // Middle Row: Smooth Horizontal Selector of All 12 Rashis with Custom Vector Emblems
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -6699,7 +6715,7 @@ fun DailyRashiBhavishyaCard(
                         onClick = { onSelectRashi(item.index) },
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelected) {
-                            item.accentColor.copy(alpha = 0.20f)
+                            item.accentColor.copy(alpha = 0.18f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh
                         },
@@ -6712,12 +6728,12 @@ fun DailyRashiBhavishyaCard(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             RashiVectorSymbol(
                                 rashiIndex = item.index,
                                 tint = if (isSelected) item.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = if (kannadaMode) item.nameKn else item.nameEn,
@@ -6732,7 +6748,7 @@ fun DailyRashiBhavishyaCard(
                 }
             }
 
-            // Daily Forecast Prediction Body (full unclipped typography)
+            // Prediction Container: Clean line height and comfortable inner padding so Kannada/English letters never clip
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -6740,13 +6756,17 @@ fun DailyRashiBhavishyaCard(
             ) {
                 Text(
                     text = if (kannadaMode) forecastKn else forecastEn,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        lineHeight = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
 
-            // Lucky Color & Lucky Number Footer Pills
+            // Bottom Row: Two Balanced Pills (Lucky Color + Lucky Number) — zero truncation
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -6755,7 +6775,7 @@ fun DailyRashiBhavishyaCard(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = activeRashi.accentColor.copy(alpha = 0.12f),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.4f)
                 ) {
                     Text(
                         text = if (kannadaMode) {
@@ -6767,6 +6787,7 @@ fun DailyRashiBhavishyaCard(
                         fontWeight = FontWeight.SemiBold,
                         color = activeRashi.accentColor,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
@@ -6774,11 +6795,12 @@ fun DailyRashiBhavishyaCard(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = if (kannadaMode) {
-                            "ಶುಭ ಸಂಖ್ಯೆ: ${KannadaCalendarHelper.toKannadaDigits(activeRashi.luckyNumber)}"
+                            "ಸಂಖ್ಯೆ: ${KannadaCalendarHelper.toKannadaDigits(activeRashi.luckyNumber)}"
                         } else {
                             "Lucky No: ${activeRashi.luckyNumber}"
                         },
@@ -6787,7 +6809,11 @@ fun DailyRashiBhavishyaCard(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        overflow = TextOverflow.Clip,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
             }
