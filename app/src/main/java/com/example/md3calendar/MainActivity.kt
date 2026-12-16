@@ -1974,17 +1974,6 @@ fun Md3CalendarRoot(
                             else -> "$relativeLabel, ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
                         }
 
-                        Text(
-                            text = sectionHeader,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp)
-                        )
 
                         Spacer(modifier = Modifier.height(8.dp))
 
