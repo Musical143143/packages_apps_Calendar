@@ -791,7 +791,7 @@ data class AppSettingsState(
     val showPanchangaCard: Boolean = true,
     val panchangaAutoExpand: Boolean = false,
     val showWeatherCard: Boolean = true,
-    val defaultWeatherCityIndex: Int = 0,
+    val defaultWeatherCityIndex: Int = -1,
     val weatherUseFahrenheit: Boolean = false,
     val showPrajavaniQuoteCard: Boolean = true,
     val prajavaniLiveFetchEnabled: Boolean = true,
@@ -861,7 +861,7 @@ object AppStorage {
                 showPanchangaCard = obj.optBoolean("showPanchangaCard", true),
                 panchangaAutoExpand = obj.optBoolean("panchangaAutoExpand", false),
                 showWeatherCard = obj.optBoolean("showWeatherCard", true),
-                defaultWeatherCityIndex = obj.optInt("defaultWeatherCityIndex", 0),
+                defaultWeatherCityIndex = obj.optInt("defaultWeatherCityIndex", -1),
                 weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
                 showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
                 prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
@@ -4111,23 +4111,97 @@ object LiveOemWeatherRepository {
         WeatherCityPreset("Mangaluru, KA", "ಮಂಗಳೂರು, ಕರ್ನಾಟಕ", 12.9141, 74.8560)
     )
 
+    fun hasLocationPermission(context: Context): Boolean {
+        val fine = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val coarse = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun resolveDeviceCoordinates(context: Context): Pair<Double, Double>? {
+        if (!hasLocationPermission(context)) return null
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
+        val providers = listOf(
+            android.location.LocationManager.GPS_PROVIDER,
+            android.location.LocationManager.NETWORK_PROVIDER,
+            android.location.LocationManager.PASSIVE_PROVIDER
+        )
+        var bestLoc: android.location.Location? = null
+        for (p in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (bestLoc == null || loc.time > bestLoc.time) {
+                bestLoc = loc
+            }
+        }
+        return bestLoc?.let { it.latitude to it.longitude }
+    }
+
+    private fun reverseGeocodeCity(context: Context, lat: Double, lon: Double): Pair<String, String> {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val list = android.location.Geocoder(context, java.util.Locale.getDefault()).getFromLocation(lat, lon, 1)
+            val addr = list?.firstOrNull()
+            val locality = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea
+            val state = addr?.adminArea ?: "IN"
+            if (!locality.isNullOrBlank()) {
+                val shortState = if (state.contains("Karnataka", ignoreCase = true)) "KA" else state.take(12)
+                "$locality, $shortState" to "$locality (ನೇರ ಸ್ಥಳ)"
+            } else {
+                val fmt = String.format(java.util.Locale.US, "%.2f°N, %.2f°E", lat, lon)
+                "Live GPS ($fmt)" to "ನೇರ GPS ಸ್ಥಳ ($fmt)"
+            }
+        }.getOrElse {
+            val fmt = String.format(java.util.Locale.US, "%.2f°N, %.2f°E", lat, lon)
+            "Live GPS ($fmt)" to "ನೇರ GPS ಸ್ಥಳ ($fmt)"
+        }
+    }
+
     fun getCached(context: Context, cityIndex: Int): LiveWeatherState {
-        val city = cities[cityIndex.coerceIn(0, cities.lastIndex)]
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val temp = prefs.getInt("temp_${city.nameEn}", 26)
-        val feels = prefs.getInt("feels_${city.nameEn}", 27)
-        val hum = prefs.getInt("hum_${city.nameEn}", 58)
-        val wind = prefs.getInt("wind_${city.nameEn}", 12)
-        val phenIdx = prefs.getInt("phen_${city.nameEn}", WeatherPhenomenon.PARTLY_CLOUDY.ordinal)
-        val phenomenon = WeatherPhenomenon.values().getOrElse(phenIdx) { WeatherPhenomenon.PARTLY_CLOUDY }
-        return LiveWeatherState(city, temp, feels, hum, wind, phenomenon, isLive = false)
+        val key = if (cityIndex < 0) "live_gps" else cities[cityIndex.coerceIn(0, cities.lastIndex)].nameEn
+        val savedNameEn = prefs.getString("nameEn_$key", if (cityIndex < 0) "Live Location (GPS)" else key) ?: key
+        val savedNameKn = prefs.getString("nameKn_$key", if (cityIndex < 0) "ನೇರ ಸ್ಥಳ (GPS)" else key) ?: key
+        val fallbackPreset = if (cityIndex < 0) {
+            WeatherCityPreset(savedNameEn, savedNameKn, 12.7111, 77.6956)
+        } else {
+            cities[cityIndex.coerceIn(0, cities.lastIndex)]
+        }
+        val temp = prefs.getInt("temp_$key", 26)
+        val feels = prefs.getInt("feels_$key", 27)
+        val hum = prefs.getInt("hum_$key", 58)
+        val wind = prefs.getInt("wind_$key", 12)
+        val phenIdx = prefs.getInt("phen_$key", WeatherPhenomenon.PARTLY_CLOUDY.ordinal)
+        val phenomenon = WeatherPhenomenon.entries.getOrElse(phenIdx) { WeatherPhenomenon.PARTLY_CLOUDY }
+        return LiveWeatherState(fallbackPreset, temp, feels, hum, wind, phenomenon, isLive = false)
     }
 
     suspend fun fetchLive(context: Context, cityIndex: Int): LiveWeatherState {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val city = cities[cityIndex.coerceIn(0, cities.lastIndex)]
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto"
+            val resolvedPreset: WeatherCityPreset
+            val cacheKey: String
+
+            if (cityIndex < 0) {
+                cacheKey = "live_gps"
+                val coords = resolveDeviceCoordinates(context)
+                if (coords != null) {
+                    val (lat, lon) = coords
+                    val (labelEn, labelKn) = reverseGeocodeCity(context, lat, lon)
+                    resolvedPreset = WeatherCityPreset(labelEn, labelKn, lat, lon)
+                } else {
+                    // Fallback to Amarawati coordinates if GPS fix is still warming up
+                    resolvedPreset = WeatherCityPreset("Live Location (Amarawati)", "ನೇರ ಸ್ಥಳ (ಅಮರಾವತಿ)", 12.7111, 77.6956)
+                }
+            } else {
+                resolvedPreset = cities[cityIndex.coerceIn(0, cities.lastIndex)]
+                cacheKey = resolvedPreset.nameEn
+            }
+
+            val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${resolvedPreset.lat}&longitude=${resolvedPreset.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto"
 
             val fetched = runCatching {
                 val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
@@ -4147,14 +4221,16 @@ object LiveOemWeatherRepository {
                     val phenomenon = WeatherPhenomenon.fromWmoCode(wmo)
 
                     prefs.edit()
-                        .putInt("temp_${city.nameEn}", temp)
-                        .putInt("feels_${city.nameEn}", feels)
-                        .putInt("hum_${city.nameEn}", hum)
-                        .putInt("wind_${city.nameEn}", wind)
-                        .putInt("phen_${city.nameEn}", phenomenon.ordinal)
+                        .putString("nameEn_$cacheKey", resolvedPreset.nameEn)
+                        .putString("nameKn_$cacheKey", resolvedPreset.nameKn)
+                        .putInt("temp_$cacheKey", temp)
+                        .putInt("feels_$cacheKey", feels)
+                        .putInt("hum_$cacheKey", hum)
+                        .putInt("wind_$cacheKey", wind)
+                        .putInt("phen_$cacheKey", phenomenon.ordinal)
                         .apply()
 
-                    LiveWeatherState(city, temp, feels, hum, wind, phenomenon, isLive = true)
+                    LiveWeatherState(resolvedPreset, temp, feels, hum, wind, phenomenon, isLive = true)
                 } else null
             }.getOrNull()
 
@@ -4166,7 +4242,7 @@ object LiveOemWeatherRepository {
 @Composable
 fun LiveOemWeatherCard(
     kannadaMode: Boolean,
-    defaultCityIndex: Int = 0,
+    defaultCityIndex: Int = -1,
     useFahrenheit: Boolean = false,
     onCityChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
@@ -4174,11 +4250,30 @@ fun LiveOemWeatherCard(
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
 
-    var cityIndex by remember(defaultCityIndex) { mutableStateOf(defaultCityIndex.coerceIn(0, LiveOemWeatherRepository.cities.lastIndex)) }
+    var cityIndex by remember(defaultCityIndex) {
+        mutableStateOf(defaultCityIndex.coerceIn(-1, LiveOemWeatherRepository.cities.lastIndex))
+    }
+    var refreshNonce by remember { mutableStateOf(0) }
     var weather by remember(cityIndex) { mutableStateOf(LiveOemWeatherRepository.getCached(context, cityIndex)) }
     var previewPhenomenon by remember { mutableStateOf<WeatherPhenomenon?>(null) }
 
-    LaunchedEffect(cityIndex) {
+    val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) {
+            refreshNonce++
+        }
+    }
+
+    LaunchedEffect(cityIndex, refreshNonce) {
+        if (cityIndex < 0 && !LiveOemWeatherRepository.hasLocationPermission(context)) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
         previewPhenomenon = null
         weather = LiveOemWeatherRepository.fetchLive(context, cityIndex)
     }
@@ -4187,34 +4282,44 @@ fun LiveOemWeatherCard(
     val isWeatherSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "oem_weather"
     val isWeatherPaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "oem_weather"
 
-    val infiniteTransition = rememberInfiniteTransition(label = "OemWeatherPhysics")
-    val phase by infiniteTransition.animateFloat(
+    // Continuous 60fps multi-channel physics clocks for realistic weather phenomena
+    val infiniteTransition = rememberInfiniteTransition(label = "OemWeatherRealPhysics")
+    val fastPhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "WeatherPhase"
+        label = "FastWeatherClock"
+    )
+    val slowDrift by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "SlowCloudClock"
     )
     val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.14f,
+        initialValue = 0.90f,
+        targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "WeatherPulse"
+        label = "SolarCoronaPulse"
     )
 
     val topSky by animateColorAsState(
         targetValue = if (darkTheme) activePhenomenon.skyTopDark else activePhenomenon.skyTopLight,
-        animationSpec = tween(450),
+        animationSpec = tween(500),
         label = "SkyTop"
     )
     val bottomSky by animateColorAsState(
         targetValue = if (darkTheme) activePhenomenon.skyBottomDark else activePhenomenon.skyBottomLight,
-        animationSpec = tween(450),
+        animationSpec = tween(500),
         label = "SkyBottom"
     )
 
@@ -4225,171 +4330,267 @@ fun LiveOemWeatherCard(
             .fillMaxWidth()
             .border(
                 width = 1.dp,
-                color = activePhenomenon.accentColor.copy(alpha = 0.38f),
+                color = activePhenomenon.accentColor.copy(alpha = 0.42f),
                 shape = RoundedCornerShape(20.dp)
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(topSky, bottomSky)))
+                .background(Brush.verticalGradient(listOf(topSky, bottomSky)))
         ) {
+            // Realistic Multi-Layered Atmospheric & Precipitation Physics Canvas
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.matchParentSize()
             ) {
                 val w = size.width
                 val h = size.height
 
+                // A. Thunderstorm Sky Illumination Flash
                 if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM) {
-                    val flashCycle = (phase * 3f) % 1f
-                    if (flashCycle < 0.08f) {
+                    val flashCycle = (fastPhase * 2f) % 1f
+                    if (flashCycle < 0.09f) {
+                        val flashAlpha = 0.28f * (1f - flashCycle / 0.09f)
                         drawRect(
-                            color = Color(0xFFFFF59D).copy(alpha = 0.22f * (1f - flashCycle / 0.08f)),
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFFFFF9C4).copy(alpha = flashAlpha), Color.Transparent),
+                                center = androidx.compose.ui.geometry.Offset(w * 0.72f, h * 0.20f),
+                                radius = w * 0.85f
+                            ),
                             size = size
                         )
                     }
                 }
 
+                // B. Volumetric Sun Corona, Rotating Diffraction Rays & Lens Bokeh (Sunny & Partly Cloudy)
                 if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY ||
                     activePhenomenon == WeatherPhenomenon.PARTLY_CLOUDY
                 ) {
-                    val sunCenter = androidx.compose.ui.geometry.Offset(w * 0.84f, h * 0.26f)
-                    val baseR = if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY) 30.dp.toPx() else 22.dp.toPx()
+                    val sunCenter = androidx.compose.ui.geometry.Offset(w * 0.83f, h * 0.27f)
+                    val coreR = if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY) 24.dp.toPx() else 19.dp.toPx()
+
+                    // Outer atmospheric scattering halo
                     drawCircle(
-                        color = Color(0xFFFFD54F).copy(alpha = 0.20f),
-                        radius = baseR * 1.85f * pulse,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFE082).copy(alpha = 0.36f),
+                                Color(0xFFFFB300).copy(alpha = 0.12f),
+                                Color.Transparent
+                            ),
+                            center = sunCenter,
+                            radius = coreR * 2.8f * pulse
+                        ),
+                        radius = coreR * 2.8f * pulse,
                         center = sunCenter
                     )
-                    drawCircle(
-                        color = Color(0xFFFFCA28).copy(alpha = 0.42f),
-                        radius = baseR * 1.25f,
-                        center = sunCenter
-                    )
-                    val rayCount = 12
-                    for (r in 0 until rayCount) {
-                        val angleRad = Math.toRadians((r * (360.0 / rayCount)) + (phase * 360.0))
-                        val startR = baseR * 1.32f
-                        val endR = baseR * (1.72f + 0.14f * kotlin.math.sin(phase * Math.PI * 2 + r).toFloat())
+
+                    // Rotating solar beams
+                    val beamCount = 16
+                    for (b in 0 until beamCount) {
+                        val angle = Math.toRadians((b * (360.0 / beamCount)) + (slowDrift * 360.0))
+                        val inner = coreR * 1.15f
+                        val outer = coreR * (1.75f + 0.25f * kotlin.math.sin(fastPhase * Math.PI * 2 + b).toFloat())
                         drawLine(
-                            color = Color(0xFFFFE082).copy(alpha = 0.55f),
+                            color = Color(0xFFFFF59D).copy(alpha = if (b % 2 == 0) 0.52f else 0.26f),
                             start = androidx.compose.ui.geometry.Offset(
-                                sunCenter.x + (kotlin.math.cos(angleRad) * startR).toFloat(),
-                                sunCenter.y + (kotlin.math.sin(angleRad) * startR).toFloat()
+                                sunCenter.x + (kotlin.math.cos(angle) * inner).toFloat(),
+                                sunCenter.y + (kotlin.math.sin(angle) * inner).toFloat()
                             ),
                             end = androidx.compose.ui.geometry.Offset(
-                                sunCenter.x + (kotlin.math.cos(angleRad) * endR).toFloat(),
-                                sunCenter.y + (kotlin.math.sin(angleRad) * endR).toFloat()
+                                sunCenter.x + (kotlin.math.cos(angle) * outer).toFloat(),
+                                sunCenter.y + (kotlin.math.sin(angle) * outer).toFloat()
                             ),
-                            strokeWidth = 2.dp.toPx(),
+                            strokeWidth = if (b % 2 == 0) 2.2.dp.toPx() else 1.2.dp.toPx(),
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
                     }
-                }
 
-                if (activePhenomenon in listOf(
-                        WeatherPhenomenon.PARTLY_CLOUDY,
-                        WeatherPhenomenon.OVERCAST_CLOUDY,
-                        WeatherPhenomenon.DRIZZLE,
-                        WeatherPhenomenon.HEAVY_RAIN,
-                        WeatherPhenomenon.THUNDERSTORM
+                    // Crisp glowing solar disc
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White, Color(0xFFFFD54F)),
+                            center = sunCenter,
+                            radius = coreR
+                        ),
+                        radius = coreR,
+                        center = sunCenter
                     )
-                ) {
-                    val cloudAlpha = when (activePhenomenon) {
-                        WeatherPhenomenon.PARTLY_CLOUDY -> 0.24f
-                        WeatherPhenomenon.THUNDERSTORM -> 0.34f
-                        else -> 0.30f
-                    }
-                    val cloudColor = if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM)
-                        Color(0xFF90A4AE).copy(alpha = cloudAlpha)
-                    else Color.White.copy(alpha = cloudAlpha)
 
-                    val shift1 = ((phase * w * 0.45f) % (w + 160f)) - 80f
-                    val shift2 = (((phase + 0.5f) * w * 0.35f) % (w + 180f)) - 90f
-
-                    listOf(shift1 to h * 0.22f, shift2 to h * 0.36f).forEachIndexed { idx, (cx, cy) ->
-                        val scale = if (idx == 0) 1f else 0.82f
-                        drawCircle(cloudColor, radius = 24.dp.toPx() * scale, center = androidx.compose.ui.geometry.Offset(cx, cy))
-                        drawCircle(cloudColor, radius = 30.dp.toPx() * scale, center = androidx.compose.ui.geometry.Offset(cx + 24.dp.toPx() * scale, cy - 5.dp.toPx()))
-                        drawCircle(cloudColor, radius = 22.dp.toPx() * scale, center = androidx.compose.ui.geometry.Offset(cx + 48.dp.toPx() * scale, cy + 2.dp.toPx()))
-                    }
-                }
-
-                if (activePhenomenon == WeatherPhenomenon.FOG_MIST) {
-                    for (band in 0..3) {
-                        val bandY = h * (0.22f + band * 0.20f)
-                        val waveOffset = kotlin.math.sin((phase * Math.PI * 2) + band).toFloat() * 28.dp.toPx()
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.14f + (band % 2) * 0.06f),
-                            topLeft = androidx.compose.ui.geometry.Offset(waveOffset - 20f, bandY),
-                            size = androidx.compose.ui.geometry.Size(w + 40f, 14.dp.toPx()),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                    // Subtle diagonal lens flare bokeh circles on Clear Sunny
+                    if (activePhenomenon == WeatherPhenomenon.CLEAR_SUNNY) {
+                        drawCircle(
+                            color = Color(0xFFFFF9C4).copy(alpha = 0.14f),
+                            radius = 9.dp.toPx(),
+                            center = androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.52f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFE082).copy(alpha = 0.10f),
+                            radius = 14.dp.toPx(),
+                            center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.70f)
                         )
                     }
                 }
 
-                if (activePhenomenon in listOf(
-                        WeatherPhenomenon.DRIZZLE,
-                        WeatherPhenomenon.HEAVY_RAIN,
-                        WeatherPhenomenon.THUNDERSTORM
-                    )
+                // C. Multi-Depth Volumetric Cumulus & Storm Clouds
+                if (activePhenomenon == WeatherPhenomenon.PARTLY_CLOUDY ||
+                    activePhenomenon == WeatherPhenomenon.OVERCAST_CLOUDY ||
+                    activePhenomenon == WeatherPhenomenon.DRIZZLE ||
+                    activePhenomenon == WeatherPhenomenon.HEAVY_RAIN ||
+                    activePhenomenon == WeatherPhenomenon.THUNDERSTORM
                 ) {
-                    val dropCount = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 18 else 36
-                    val streakLen = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 10.dp.toPx() else 18.dp.toPx()
-                    val slant = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 3.dp.toPx() else 7.dp.toPx()
-                    val speedMul = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 2f else 4f
+                    val isStorm = activePhenomenon == WeatherPhenomenon.THUNDERSTORM || activePhenomenon == WeatherPhenomenon.HEAVY_RAIN
+                    val topCloudTint = if (isStorm) Color(0xFF78909C).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.30f)
+                    val shadowCloudTint = if (isStorm) Color(0xFF263238).copy(alpha = 0.42f) else Color(0xFFCFD8DC).copy(alpha = 0.22f)
+
+                    val layers = listOf(
+                        Triple(((slowDrift * (w + 220f)) % (w + 220f)) - 110f, h * 0.20f, 1.05f),
+                        Triple((((slowDrift + 0.48f) * (w + 240f)) % (w + 240f)) - 120f, h * 0.33f, 0.85f),
+                        Triple((((slowDrift + 0.76f) * (w + 200f)) % (w + 200f)) - 100f, h * 0.15f, 0.72f)
+                    )
+                    layers.forEach { (cx, cy, sc) ->
+                        // Dark base shadow puff
+                        drawCircle(shadowCloudTint, radius = 24.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 18.dp.toPx() * sc, cy + 7.dp.toPx() * sc))
+                        // Highlighted cumulus puffs
+                        drawCircle(topCloudTint, radius = 21.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx, cy))
+                        drawCircle(topCloudTint, radius = 28.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 22.dp.toPx() * sc, cy - 6.dp.toPx() * sc))
+                        drawCircle(topCloudTint, radius = 20.dp.toPx() * sc, center = androidx.compose.ui.geometry.Offset(cx + 44.dp.toPx() * sc, cy + 1.dp.toPx() * sc))
+                    }
+                }
+
+                // D. Drifting Atmospheric Mist & Fog Plumes
+                if (activePhenomenon == WeatherPhenomenon.FOG_MIST) {
+                    for (band in 0..4) {
+                        val bandY = h * (0.16f + band * 0.18f)
+                        val swayX = kotlin.math.sin((slowDrift * Math.PI * 4) + band * 1.3).toFloat() * 36.dp.toPx()
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.18f + (band % 2) * 0.06f),
+                                    Color.Transparent
+                                )
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(swayX - 30f, bandY),
+                            size = androidx.compose.ui.geometry.Size(w + 60f, 16.dp.toPx()),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx(), 16.dp.toPx())
+                        )
+                    }
+                }
+
+                // E. Wind-Sheared Rain Streaks + Surface Splash Rings & Drops
+                if (activePhenomenon == WeatherPhenomenon.DRIZZLE ||
+                    activePhenomenon == WeatherPhenomenon.HEAVY_RAIN ||
+                    activePhenomenon == WeatherPhenomenon.THUNDERSTORM
+                ) {
+                    val isDrizzle = activePhenomenon == WeatherPhenomenon.DRIZZLE
+                    val dropCount = if (isDrizzle) 22 else 44
+                    val streakLen = if (isDrizzle) 11.dp.toPx() else 21.dp.toPx()
+                    val windSlant = if (isDrizzle) 3.5.dp.toPx() else 8.5.dp.toPx()
+                    val speedMul = if (isDrizzle) 1.5f else 3.0f
 
                     for (d in 0 until dropCount) {
-                        val seedX = ((d * 73) % 100) / 100f
-                        val seedY = ((d * 37) % 100) / 100f
-                        val prog = (seedY + phase * speedMul) % 1f
+                        val seedX = ((d * 73 + 19) % 100) / 100f
+                        val seedY = ((d * 41 + 7) % 100) / 100f
+                        val prog = (seedY + fastPhase * speedMul) % 1f
                         val dx = seedX * w
                         val dy = prog * h
+                        val isForeground = d % 3 == 0
+
                         drawLine(
-                            color = Color(0xFFB3E5FC).copy(alpha = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 0.45f else 0.65f),
+                            color = Color(0xFFE1F5FE).copy(alpha = if (isDrizzle) 0.48f else if (isForeground) 0.78f else 0.42f),
                             start = androidx.compose.ui.geometry.Offset(dx, dy),
-                            end = androidx.compose.ui.geometry.Offset(dx - slant, dy + streakLen),
-                            strokeWidth = if (activePhenomenon == WeatherPhenomenon.DRIZZLE) 1.2.dp.toPx() else 1.8.dp.toPx(),
+                            end = androidx.compose.ui.geometry.Offset(dx - windSlant, dy + streakLen),
+                            strokeWidth = if (isDrizzle) 1.1.dp.toPx() else if (isForeground) 2.0.dp.toPx() else 1.2.dp.toPx(),
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
-                    }
-                }
 
-                if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM) {
-                    val boltCycle = (phase * 3f) % 1f
-                    if (boltCycle in 0.01f..0.11f) {
-                        val bx = w * 0.72f
-                        val pathBolt = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(bx, h * 0.14f)
-                            lineTo(bx - 14.dp.toPx(), h * 0.44f)
-                            lineTo(bx + 4.dp.toPx(), h * 0.44f)
-                            lineTo(bx - 12.dp.toPx(), h * 0.78f)
-                        }
-                        drawPath(
-                            path = pathBolt,
-                            color = Color(0xFFFFF176),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 2.6.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        // Splash crown / ripple ring near bottom edge on impact
+                        if (prog > 0.88f && d % 4 == 0) {
+                            val splashT = (prog - 0.88f) / 0.12f
+                            drawOval(
+                                color = Color.White.copy(alpha = 0.45f * (1f - splashT)),
+                                topLeft = androidx.compose.ui.geometry.Offset(dx - windSlant - (8.dp.toPx() * splashT), h - 6.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(16.dp.toPx() * splashT + 3.dp.toPx(), 4.dp.toPx()),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
                             )
+                        }
+                    }
+                }
+
+                // F. Forked Jagged Lightning Bolt with Secondary Branch (Thunderstorm)
+                if (activePhenomenon == WeatherPhenomenon.THUNDERSTORM) {
+                    val boltCycle = (fastPhase * 2f) % 1f
+                    if (boltCycle in 0.01f..0.12f) {
+                        val bx = w * 0.74f
+                        val mainBolt = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(bx, h * 0.12f)
+                            lineTo(bx - 16.dp.toPx(), h * 0.40f)
+                            lineTo(bx + 3.dp.toPx(), h * 0.42f)
+                            lineTo(bx - 15.dp.toPx(), h * 0.76f)
+                            lineTo(bx - 4.dp.toPx(), h * 0.92f)
+                        }
+                        val branchBolt = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(bx - 8.dp.toPx(), h * 0.41f)
+                            lineTo(bx + 14.dp.toPx(), h * 0.62f)
+                            lineTo(bx + 8.dp.toPx(), h * 0.74f)
+                        }
+                        // Outer electric glow
+                        drawPath(
+                            path = mainBolt,
+                            color = Color(0xFFFFF59D).copy(alpha = 0.45f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        )
+                        // White-hot core bolt + branch
+                        drawPath(
+                            path = mainBolt,
+                            color = Color.White,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        )
+                        drawPath(
+                            path = branchBolt,
+                            color = Color(0xFFFFF176),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                         )
                     }
                 }
 
+                // G. Hexagonal Crystalline Snowflakes & Ice Hail Pellets (Snow / Hail)
                 if (activePhenomenon == WeatherPhenomenon.SNOW_HAIL) {
-                    for (s in 0 until 26) {
-                        val sxBase = ((s * 61) % 100) / 100f * w
-                        val syProg = (((s * 29) % 100) / 100f + phase * 1.5f) % 1f
-                        val sway = kotlin.math.sin((phase * Math.PI * 2) + s).toFloat() * 10.dp.toPx()
-                        val r = if (s % 3 == 0) 3.2.dp.toPx() else 2.dp.toPx()
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.78f),
-                            radius = r,
-                            center = androidx.compose.ui.geometry.Offset(sxBase + sway, syProg * h)
-                        )
+                    for (s in 0 until 28) {
+                        val sxBase = ((s * 67 + 13) % 100) / 100f * w
+                        val syProg = (((s * 31 + 11) % 100) / 100f + fastPhase * 0.75f) % 1f
+                        val sway = kotlin.math.sin((fastPhase * Math.PI * 2) + s * 0.9).toFloat() * 12.dp.toPx()
+                        val cx = sxBase + sway
+                        val cy = syProg * h
+
+                        if (s % 2 == 0) {
+                            // 6-armed crystalline snowflake
+                            val armR = if (s % 4 == 0) 5.dp.toPx() else 3.5.dp.toPx()
+                            for (arm in 0 until 3) {
+                                val aRad = Math.toRadians(arm * 60.0 + (fastPhase * 90.0))
+                                val dx = (kotlin.math.cos(aRad) * armR).toFloat()
+                                val dy = (kotlin.math.sin(aRad) * armR).toFloat()
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    start = androidx.compose.ui.geometry.Offset(cx - dx, cy - dy),
+                                    end = androidx.compose.ui.geometry.Offset(cx + dx, cy + dy),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                )
+                            }
+                        } else {
+                            // Translucent ice hailstone pellet
+                            drawCircle(
+                                color = Color(0xFFE0F7FA).copy(alpha = 0.75f),
+                                radius = 2.4.dp.toPx(),
+                                center = androidx.compose.ui.geometry.Offset(cx, cy)
+                            )
+                        }
                     }
                 }
             }
 
+            // Foreground OEM Weather Content
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4407,9 +4608,14 @@ fun LiveOemWeatherCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
-                                onClick = { val next = (cityIndex + 1) % LiveOemWeatherRepository.cities.size; cityIndex = next; onCityChanged(next) },
+                                onClick = {
+                                    // Cycle: -1 (Live GPS) -> 0..5 (Preset Cities) -> -1 (Live GPS)
+                                    val next = if (cityIndex >= LiveOemWeatherRepository.cities.lastIndex) -1 else cityIndex + 1
+                                    cityIndex = next
+                                    onCityChanged(next)
+                                },
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f)
+                                color = Color.White.copy(alpha = 0.18f)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -4417,9 +4623,9 @@ fun LiveOemWeatherCard(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.LocationOn,
-                                        contentDescription = "Switch City",
-                                        tint = Color.White,
+                                        imageVector = if (cityIndex < 0) Icons.Default.MyLocation else Icons.Default.LocationOn,
+                                        contentDescription = "Switch Location",
+                                        tint = if (cityIndex < 0) Color(0xFF80CBC4) else Color.White,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
@@ -4427,7 +4633,8 @@ fun LiveOemWeatherCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -4435,10 +4642,10 @@ fun LiveOemWeatherCard(
                             if (weather.isLive && previewPhenomenon == null) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color(0xFF4CAF50).copy(alpha = 0.30f)
+                                    color = Color(0xFF4CAF50).copy(alpha = 0.34f)
                                 ) {
                                     Text(
-                                        text = "LIVE",
+                                        text = if (cityIndex < 0) "LIVE GPS" else "LIVE",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFC8E6C9),
@@ -4455,6 +4662,7 @@ fun LiveOemWeatherCard(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val displayTemp = if (useFahrenheit) kotlin.math.round(weather.tempC * 9.0 / 5.0 + 32).toInt() else weather.tempC
+                            val displayFeels = if (useFahrenheit) kotlin.math.round(weather.feelsLikeC * 9.0 / 5.0 + 32).toInt() else weather.feelsLikeC
                             Text(
                                 text = "${if (kannadaMode) KannadaCalendarHelper.toKannadaDigits(displayTemp) else displayTemp}°${if (useFahrenheit) "F" else "C"}",
                                 style = MaterialTheme.typography.headlineMedium,
@@ -4479,12 +4687,12 @@ fun LiveOemWeatherCard(
                                 }
                                 Text(
                                     text = if (kannadaMode) {
-                                        "ಅನುಭವ ${KannadaCalendarHelper.toKannadaDigits(weather.feelsLikeC)}° • ತೇವಾಂಶ ${KannadaCalendarHelper.toKannadaDigits(weather.humidity)}% • ಗಾಳಿ ${KannadaCalendarHelper.toKannadaDigits(weather.windKmh)} km/h"
+                                        "ಅನುಭವ ${KannadaCalendarHelper.toKannadaDigits(displayFeels)}° • ತೇವಾಂಶ ${KannadaCalendarHelper.toKannadaDigits(weather.humidity)}% • ಗಾಳಿ ${KannadaCalendarHelper.toKannadaDigits(weather.windKmh)} km/h"
                                     } else {
-                                        "Feels ${weather.feelsLikeC}° • Humidity ${weather.humidity}% • Wind ${weather.windKmh} km/h"
+                                        "Feels ${displayFeels}° • Humidity ${weather.humidity}% • Wind ${weather.windKmh} km/h"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.88f),
+                                    color = Color.White.copy(alpha = 0.90f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -4558,7 +4766,7 @@ fun LiveOemWeatherCard(
 
                         Surface(
                             onClick = {
-                                val all = WeatherPhenomenon.values()
+                                val all = WeatherPhenomenon.entries
                                 val nextIdx = (activePhenomenon.ordinal + 1) % all.size
                                 previewPhenomenon = all[nextIdx]
                             },
