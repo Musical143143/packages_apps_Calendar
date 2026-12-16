@@ -799,6 +799,8 @@ data class AppSettingsState(
     val weatherUseFahrenheit: Boolean = false,
     val showPrajavaniQuoteCard: Boolean = true,
     val prajavaniLiveFetchEnabled: Boolean = true,
+    val showDailyRashiCard: Boolean = true,
+    val selectedRashiIndex: Int = 0,
     val layerVisibility: Map<CalendarLayer, Boolean> = CalendarLayer.entries.associateWith { true },
     val layerColors: Map<CalendarLayer, Color> = CalendarLayer.entries.associateWith { it.defaultColor }
 )
@@ -873,6 +875,8 @@ object AppStorage {
                 weatherUseFahrenheit = obj.optBoolean("weatherUseFahrenheit", false),
                 showPrajavaniQuoteCard = obj.optBoolean("showPrajavaniQuoteCard", true),
                 prajavaniLiveFetchEnabled = obj.optBoolean("prajavaniLiveFetchEnabled", true),
+                showDailyRashiCard = obj.optBoolean("showDailyRashiCard", true),
+                selectedRashiIndex = obj.optInt("selectedRashiIndex", 0),
                 layerVisibility = visibility,
                 layerColors = colors
             )
@@ -905,6 +909,8 @@ object AppStorage {
             put("weatherUseFahrenheit", state.weatherUseFahrenheit)
             put("showPrajavaniQuoteCard", state.showPrajavaniQuoteCard)
             put("prajavaniLiveFetchEnabled", state.prajavaniLiveFetchEnabled)
+            put("showDailyRashiCard", state.showDailyRashiCard)
+            put("selectedRashiIndex", state.selectedRashiIndex)
             put("layerVisibility", JSONObject().apply {
                 state.layerVisibility.forEach { (k, v) -> put(k.key, v) }
             })
@@ -3032,6 +3038,84 @@ fun CalendarSettingsScreen(
                     }
                 }
             }
+
+                    // SECTION 4: Daily Rashi Bhavishya (ರಾಶಿ ಭವಿಷ್ಯ) Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                RashiVectorSymbol(
+                                    rashiIndex = settings.selectedRashiIndex,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Daily Rashi Bhavishya Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Daily Rashi Bhavishya", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "12 Rashis with custom symbols & daily forecast",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showDailyRashiCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showDailyRashiCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Selected Rashi", style = MaterialTheme.typography.bodyMedium)
+                                val rashiList = DailyRashiRepository.allRashis
+                                val curRashi = rashiList[settings.selectedRashiIndex.coerceIn(0, rashiList.lastIndex)]
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        val nextRashi = (curRashi.index + 1) % rashiList.size
+                                        onUpdateSettings(settings.copy(selectedRashiIndex = nextRashi))
+                                    },
+                                    leadingIcon = {
+                                        RashiVectorSymbol(
+                                            rashiIndex = curRashi.index,
+                                            tint = curRashi.accentColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "${curRashi.nameEn} (${curRashi.nameKn})",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
 }
     }
 
@@ -6224,6 +6308,493 @@ private val TWENTY_HOLIDAY_VOICES = listOf(
 /**
  * Singleton pre-warmed TTS engine so switching voices or tapping Speak has zero cold-start lag.
  */
+data class RashiSign(
+    val index: Int,
+    val nameEn: String,
+    val subtitleEn: String,
+    val nameKn: String,
+    val accentColor: Color,
+    val luckyColorEn: String,
+    val luckyColorKn: String,
+    val luckyNumber: Int
+)
+
+object DailyRashiRepository {
+    val allRashis = listOf(
+        RashiSign(0, "Mesha", "Aries", "ಮೇಷ", Color(0xFFE53935), "Crimson Red", "ಕೆಂಪು", 9),
+        RashiSign(1, "Vrishabha", "Taurus", "ವೃಷಭ", Color(0xFF2E7D32), "Emerald Green", "ಹಸಿರು", 6),
+        RashiSign(2, "Mithuna", "Gemini", "ಮಿಥುನ", Color(0xFFF9A825), "Saffron Yellow", "ಹಳದಿ", 5),
+        RashiSign(3, "Karka", "Cancer", "ಕಟಕ", Color(0xFF00838F), "Pearl White", "ಬಿಳಿ", 2),
+        RashiSign(4, "Simha", "Leo", "ಸಿಂಹ", Color(0xFFEF6C00), "Royal Gold", "ಕೇಸರಿ", 1),
+        RashiSign(5, "Kanya", "Virgo", "ಕನ್ಯಾ", Color(0xFF388E3C), "Olive Green", "ತಿಳಿ ಹಸಿರು", 5),
+        RashiSign(6, "Tula", "Libra", "ತುಲಾ", Color(0xFF1E88E5), "Sky Blue", "ಆಕಾಶ ನೀಲಿ", 6),
+        RashiSign(7, "Vrishchika", "Scorpio", "ವೃಶ್ಚಿಕ", Color(0xFF8E24AA), "Deep Maroon", "ಗಾಢ ಕೆಂಪು", 9),
+        RashiSign(8, "Dhanu", "Sagittarius", "ಧನು", Color(0xFFD84315), "Turmeric Gold", "ಅರಿಶಿನ ಹಳದಿ", 3),
+        RashiSign(9, "Makara", "Capricorn", "ಮಕರ", Color(0xFF3949AB), "Indigo Blue", "ನೀಲಿ", 8),
+        RashiSign(10, "Kumbha", "Aquarius", "ಕುಂಭ", Color(0xFF0277BD), "Electric Cyan", "ನೀಲಮಣಿ", 8),
+        RashiSign(11, "Meena", "Pisces", "ಮೀನ", Color(0xFF6A1B9A), "Lotus Yellow", "ಹಳದಿ", 3)
+    )
+
+    private val predictionsEn = listOf(
+        "Energetic initiatives bring steady progress at work. Focus on clear communication with elders and avoid hasty financial commitments.",
+        "Financial stability improves through disciplined planning. A calm conversation at home resolves pending family matters harmoniously.",
+        "Intellectual curiosity opens productive learning and travel opportunities. Double-check written documents before finalizing agreements.",
+        "Emotional clarity strengthens personal bonds today. Prioritize rest, mindful nutrition, and steady progress on creative tasks.",
+        "Leadership qualities shine in group discussions and career decisions. Balanced confidence attracts timely support from mentors.",
+        "Methodical attention to detail helps complete pending responsibilities smoothly. Organize your schedule to preserve evening relaxation.",
+        "Harmonious partnerships and balanced judgment guide important choices. Artistic or study pursuits bring rewarding mental focus.",
+        "Deep determination turns complex challenges into meaningful breakthroughs. Trust your intuition while keeping plans practical.",
+        "Optimism and higher learning expand your perspective today. Auspicious news from a distant contact uplifts your spirits.",
+        "Persistent discipline yields tangible recognition in professional goals. Long-term investments and structured routines prove beneficial.",
+        "Innovative ideas gain appreciation among peers and collaborators. Stay open to constructive feedback while refining your roadmap.",
+        "Compassion, intuition, and spiritual calm guide your decisions today. Quiet reflection brings clarity to upcoming personal goals."
+    )
+
+    private val predictionsKn = listOf(
+        "ಕಾರ್ಯಕ್ಷೇತ್ರದಲ್ಲಿ ಹೊಸ ಉತ್ಸಾಹದಿಂದ ಪ್ರಗತಿ ಕಾಣುವಿರಿ. ಹಿರಿಯರೊಂದಿಗೆ ಸ್ಪಷ್ಟ ಸಂವಾದ ನಡೆಸಿ; ಆತುರದ ಆರ್ಥಿಕ ನಿರ್ಧಾರಗಳನ್ನು ತಪ್ಪಿಸಿ.",
+        "ಶಿಸ್ತುಬದ್ಧ ಯೋಜನೆಯಿಂದ ಆರ್ಥಿಕ ಸ್ಥಿರತೆ ಸುಧಾರಿಸುತ್ತದೆ. ಮನೆಯಲ್ಲಿ ಶಾಂತಿಯುತ ಮಾತುಕತೆಯಿಂದ ಬಾಕಿ ಇರುವ ವಿಷಯಗಳು ಬಗೆಹರಿಯುತ್ತವೆ.",
+        "ಹೊಸ ಕಲಿಕೆ ಮತ್ತು ಅಧ್ಯಯನದಲ್ಲಿ ಉತ್ತಮ ಅವಕಾಶಗಳು ದೊರೆಯುತ್ತವೆ. ಪ್ರಮುಖ ದಾಖಲೆಗಳಿಗೆ ಸಹಿ ಮಾಡುವ ಮುನ್ನ ಎಚ್ಚರಿಕೆಯಿಂದ ಪರಿಶೀಲಿಸಿ.",
+        "ಮನಸ್ಸಿನ ಸ್ಪಷ್ಟತೆಯಿಂದ ಕೌಟುಂಬಿಕ ಬಾಂಧವ್ಯ ಬಲಗೊಳ್ಳುತ್ತದೆ. ಆರೋಗ್ಯಕರ ಆಹಾರ, ವಿಶ್ರಾಂತಿ ಮತ್ತು ಸೃಜನಶೀಲ ಕೆಲಸಗಳಿಗೆ ಆದ್ಯತೆ ನೀಡಿ.",
+        "ವೃತ್ತಿಜೀವನ ಮತ್ತು ಸಾಮೂಹಿಕ ಚರ್ಚೆಗಳಲ್ಲಿ ನಿಮ್ಮ ನಾಯಕತ್ವ ಗುಣ ಮೆಚ್ಚುಗೆ ಪಡೆಯುತ್ತದೆ. ಹಿರಿಯರ ಮಾರ್ಗದರ್ಶನದಿಂದ ಕಾರ್ಯಸಿದ್ಧಿಯಾಗಲಿದೆ.",
+        "ಸೂಕ್ಷ್ಮ ಪರಿಶೀಲನೆ ಮತ್ತು ಶ್ರದ್ಧೆಯಿಂದ ಬಾಕಿ ಕೆಲಸಗಳು ಸುಗಮವಾಗಿ ಪೂರ್ಣಗೊಳ್ಳುತ್ತವೆ. ಸಂಜೆಯ ವಿಶ್ರಾಂತಿಗಾಗಿ ಸಮಯವನ್ನು ಸರಿಯಾಗಿ ವಿಂಗಡಿಸಿ.",
+        "ಸಮತೋಲಿತ ನಿರ್ಧಾರಗಳು ಮತ್ತು ಸಹಕಾರದಿಂದ ಶುಭ ಫಲಗಳು ದೊರೆಯುತ್ತವೆ. ಅಧ್ಯಯನ ಮತ್ತು ಕಲಾತ್ಮಕ ಚಟುವಟಿಕೆಗಳಲ್ಲಿ ಮನಸ್ಸಿಗೆ ನೆಮ್ಮದಿ ಸಿಗಲಿದೆ.",
+        "ದೃಢ ಸಂಕಲ್ಪದಿಂದ ಕಠಿಣ ಸವಾಲುಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಜಯಿಸುವಿರಿ. ಪ್ರಾಯೋಗಿಕ ಯೋಜನೆಗಳೊಂದಿಗೆ ಮುಂದುವರಿಯುವುದರಿಂದ ಲಾಭವಾಗುತ್ತದೆ.",
+        "ಆಶಾವಾದ ಮತ್ತು ಜ್ಞಾನಾರ್ಜನೆಯಿಂದ ಹೊಸ ದೃಷ್ಟಿಕೋನ ಲಭಿಸುತ್ತದೆ. ದೂರದ ಬಂಧುಗಳು ಅಥವಾ ಮಿತ್ರರಿಂದ ಶುಭ ಸುದ್ದಿ ಕೇಳುವ ಸಾಧ್ಯತೆಯಿದೆ.",
+        "ನಿರಂತರ ಪರಿಶ್ರಮಕ್ಕೆ ವೃತ್ತಿರಂಗದಲ್ಲಿ ಸೂಕ್ತ ಮನ್ನಣೆ ದೊರೆಯುತ್ತದೆ. ದೀರ್ಘಕಾಲೀನ ಯೋಜನೆಗಳು ಮತ್ತು ಶಿಸ್ತುಬದ್ಧ ದಿನಚರಿ ಶುಭ ತರಲಿದೆ.",
+        "ನವೀನ ಆಲೋಚನೆಗಳಿಗೆ ಸಹೋದ್ಯೋಗಿಗಳಿಂದ ಮೆಚ್ಚುಗೆ ವ್ಯಕ್ತವಾಗುತ್ತದೆ. ರಚನಾತ್ಮಕ ಸಲಹೆಗಳನ್ನು ಸ್ವೀಕರಿಸಿ ನಿಮ್ಮ ಗುರಿಯನ್ನು ಮತ್ತಷ್ಟು ಬಲಪಡಿಸಿ.",
+        "ದಯೆ, ಅಂತಃಪ್ರಜ್ಞೆ ಮತ್ತು ಆಧ್ಯಾತ್ಮಿಕ ಶಾಂತಿ ಇಂದಿನ ನಿರ್ಧಾರಗಳಿಗೆ ದಾರಿದೀಪವಾಗಲಿದೆ. ಏಕಾಗ್ರ ಚಿಂತನೆಯಿಂದ ಮುಂದಿನ ಗುರಿ ಸ್ಪಷ್ಟವಾಗುತ್ತದೆ."
+    )
+
+    fun getDailyForecast(rashi: RashiSign, date: LocalDate): Pair<String, String> {
+        val daySeed = (date.dayOfYear + date.year * 7 + rashi.index * 3) % allRashis.size
+        return predictionsEn[daySeed] to predictionsKn[daySeed]
+    }
+}
+
+@Composable
+fun RashiVectorSymbol(
+    rashiIndex: Int,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = 2.1.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+
+        when (rashiIndex % 12) {
+            0 -> {
+                // Mesha (Aries): Curling Ram Horns
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, h * 0.84f)
+                    lineTo(cx, h * 0.36f)
+                    cubicTo(cx, h * 0.14f, w * 0.16f, h * 0.14f, w * 0.22f, h * 0.42f)
+                    moveTo(cx, h * 0.36f)
+                    cubicTo(cx, h * 0.14f, w * 0.84f, h * 0.14f, w * 0.78f, h * 0.42f)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+            1 -> {
+                // Vrishabha (Taurus): Bull Horns + Solar Disc
+                drawCircle(tint, radius = w * 0.24f, center = androidx.compose.ui.geometry.Offset(cx, h * 0.62f), style = stroke)
+                val horns = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, h * 0.20f)
+                    cubicTo(w * 0.24f, h * 0.42f, w * 0.76f, h * 0.42f, w * 0.78f, h * 0.20f)
+                }
+                drawPath(horns, tint, style = stroke)
+            }
+            2 -> {
+                // Mithuna (Gemini): Twin Pillars
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.24f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.22f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.24f, h * 0.78f), androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.78f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.38f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.38f, h * 0.78f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.78f), stroke.width, stroke.cap)
+            }
+            3 -> {
+                // Karka (Cancer): Twin Interlocking Crab Claws
+                drawCircle(tint, radius = w * 0.14f, center = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.40f), style = stroke)
+                drawCircle(tint, radius = w * 0.14f, center = androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.60f), style = stroke)
+                val arcs = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.34f, h * 0.26f)
+                    quadraticTo(w * 0.72f, h * 0.22f, w * 0.82f, h * 0.46f)
+                    moveTo(w * 0.66f, h * 0.74f)
+                    quadraticTo(w * 0.28f, h * 0.78f, w * 0.18f, h * 0.54f)
+                }
+                drawPath(arcs, tint, style = stroke)
+            }
+            4 -> {
+                // Simha (Leo): Lion Head Ring & Mane Arch
+                drawCircle(tint, radius = w * 0.16f, center = androidx.compose.ui.geometry.Offset(w * 0.32f, h * 0.64f), style = stroke)
+                val mane = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.45f, h * 0.55f)
+                    cubicTo(w * 0.42f, h * 0.16f, w * 0.78f, h * 0.18f, w * 0.72f, h * 0.58f)
+                    quadraticTo(w * 0.68f, h * 0.80f, w * 0.84f, h * 0.76f)
+                }
+                drawPath(mane, tint, style = stroke)
+            }
+            5 -> {
+                // Kanya (Virgo): Harvest Sheaf 'M' Loop
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.20f, h * 0.28f)
+                    lineTo(w * 0.20f, h * 0.72f)
+                    moveTo(w * 0.20f, h * 0.36f)
+                    quadraticTo(w * 0.38f, h * 0.22f, w * 0.42f, h * 0.44f)
+                    lineTo(w * 0.42f, h * 0.72f)
+                    moveTo(w * 0.42f, h * 0.36f)
+                    quadraticTo(w * 0.60f, h * 0.22f, w * 0.64f, h * 0.44f)
+                    lineTo(w * 0.64f, h * 0.76f)
+                    quadraticTo(w * 0.64f, h * 0.86f, w * 0.82f, h * 0.64f)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+            6 -> {
+                // Tula (Libra): Balanced Scales
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.18f, h * 0.74f), androidx.compose.ui.geometry.Offset(w * 0.82f, h * 0.74f), stroke.width, stroke.cap)
+                val beam = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.18f, h * 0.54f)
+                    lineTo(w * 0.36f, h * 0.54f)
+                    arcTo(
+                        rect = androidx.compose.ui.geometry.Rect(w * 0.34f, h * 0.28f, w * 0.66f, h * 0.60f),
+                        startAngleDegrees = 180f,
+                        sweepAngleDegrees = 180f,
+                        forceMoveTo = false
+                    )
+                    lineTo(w * 0.82f, h * 0.54f)
+                }
+                drawPath(beam, tint, style = stroke)
+            }
+            7 -> {
+                // Vrishchika (Scorpio): Scorpion M + Stinger Tail
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.18f, h * 0.28f)
+                    lineTo(w * 0.18f, h * 0.70f)
+                    moveTo(w * 0.18f, h * 0.36f)
+                    quadraticTo(w * 0.36f, h * 0.22f, w * 0.40f, h * 0.44f)
+                    lineTo(w * 0.40f, h * 0.70f)
+                    moveTo(w * 0.40f, h * 0.36f)
+                    quadraticTo(w * 0.58f, h * 0.22f, w * 0.62f, h * 0.44f)
+                    lineTo(w * 0.62f, h * 0.72f)
+                    quadraticTo(w * 0.66f, h * 0.84f, w * 0.82f, h * 0.68f)
+                    lineTo(w * 0.74f, h * 0.64f)
+                    moveTo(w * 0.82f, h * 0.68f)
+                    lineTo(w * 0.80f, h * 0.78f)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+            8 -> {
+                // Dhanu (Sagittarius): Drawn Arrow & Bow Crossbar
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.24f, h * 0.76f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.22f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.54f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.22f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.46f), stroke.width, stroke.cap)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.26f, h * 0.48f), androidx.compose.ui.geometry.Offset(w * 0.52f, h * 0.74f), stroke.width, stroke.cap)
+            }
+            9 -> {
+                // Makara (Capricorn): Sea-Goat V-Horn & Curled Tail
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.20f, h * 0.26f)
+                    lineTo(w * 0.38f, h * 0.68f)
+                    lineTo(w * 0.56f, h * 0.30f)
+                    cubicTo(w * 0.74f, h * 0.24f, w * 0.82f, h * 0.52f, w * 0.62f, h * 0.64f)
+                    cubicTo(w * 0.50f, h * 0.72f, w * 0.66f, h * 0.86f, w * 0.82f, h * 0.74f)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+            10 -> {
+                // Kumbha (Aquarius): Twin Water-Bearer Waves
+                for (row in 0..1) {
+                    val yOff = if (row == 0) h * 0.38f else h * 0.64f
+                    val wave = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * 0.18f, yOff)
+                        lineTo(w * 0.34f, yOff - 5.dp.toPx())
+                        lineTo(w * 0.50f, yOff + 3.dp.toPx())
+                        lineTo(w * 0.66f, yOff - 5.dp.toPx())
+                        lineTo(w * 0.82f, yOff)
+                    }
+                    drawPath(wave, tint, style = stroke)
+                }
+            }
+            else -> {
+                // Meena (Pisces): Twin Opposing Fishes Tied Together
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.24f, h * 0.20f)
+                    quadraticTo(w * 0.44f, h * 0.50f, w * 0.24f, h * 0.80f)
+                    moveTo(w * 0.76f, h * 0.20f)
+                    quadraticTo(w * 0.56f, h * 0.50f, w * 0.76f, h * 0.80f)
+                    moveTo(w * 0.22f, cy)
+                    lineTo(w * 0.78f, cy)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+fun DailyRashiBhavishyaCard(
+    date: LocalDate,
+    kannadaMode: Boolean,
+    selectedRashiIndex: Int = 0,
+    onSelectRashi: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val safeIdx = selectedRashiIndex.coerceIn(0, DailyRashiRepository.allRashis.lastIndex)
+    val activeRashi = DailyRashiRepository.allRashis[safeIdx]
+    val (forecastEn, forecastKn) = remember(activeRashi, date) {
+        DailyRashiRepository.getDailyForecast(activeRashi, date)
+    }
+
+    val isRashiSpeaking = HolidayTtsManager.isSpeakingState && HolidayTtsManager.activeSourceState == "daily_rashi"
+    val isRashiPaused = HolidayTtsManager.isPausedState && HolidayTtsManager.activeSourceState == "daily_rashi"
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = activeRashi.accentColor.copy(alpha = 0.34f),
+                shape = RoundedCornerShape(20.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header: Custom Vector Rashi Symbol + Title + TTS Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = activeRashi.accentColor.copy(alpha = 0.16f),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            RashiVectorSymbol(
+                                rashiIndex = activeRashi.index,
+                                tint = activeRashi.accentColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (kannadaMode) {
+                                "${activeRashi.nameKn} ರಾಶಿ ಭವಿಷ್ಯ"
+                            } else {
+                                "${activeRashi.nameEn} (${activeRashi.subtitleEn})"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (kannadaMode) {
+                                "${activeRashi.nameEn} • ದೈನಂದಿನ ರಾಶಿ ಫಲ"
+                            } else {
+                                "${activeRashi.nameKn} • Daily Rashi Bhavishya"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = activeRashi.accentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedVisibility(
+                        visible = isRashiSpeaking || isRashiPaused,
+                        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.75f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.75f)
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (isRashiSpeaking) HolidayTtsManager.pause()
+                                else HolidayTtsManager.resume(context)
+                            },
+                            shape = CircleShape,
+                            color = activeRashi.accentColor,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isRashiSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Pause or resume Rashi",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val speech = HolidayInfo(
+                                title = if (kannadaMode) "${activeRashi.nameKn} ರಾಶಿ ಭವಿಷ್ಯ" else "${activeRashi.nameEn} Daily Rashi",
+                                type = if (kannadaMode) "ದೈನಂದಿನ ಭವಿಷ್ಯ" else activeRashi.subtitleEn,
+                                importance = if (kannadaMode) forecastKn else forecastEn,
+                                tradition = "",
+                                symbol = HolidaySymbol.NEW_YEAR_SPARK
+                            )
+                            HolidayTtsManager.speakNextRandomVoice(
+                                context = context,
+                                holiday = speech,
+                                includeDescription = true,
+                                kannadaMode = kannadaMode,
+                                sourceId = "daily_rashi"
+                            )
+                        },
+                        shape = CircleShape,
+                        color = activeRashi.accentColor.copy(alpha = 0.14f),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = "Read Rashi aloud",
+                                tint = activeRashi.accentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Horizontal Scrollable Selector of All 12 Rashis with Individual Vector Symbols
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DailyRashiRepository.allRashis.forEach { item ->
+                    val isSelected = item.index == activeRashi.index
+                    Surface(
+                        onClick = { onSelectRashi(item.index) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) {
+                            item.accentColor.copy(alpha = 0.20f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier.border(
+                            width = if (isSelected) 1.2.dp else 0.dp,
+                            color = if (isSelected) item.accentColor else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            RashiVectorSymbol(
+                                rashiIndex = item.index,
+                                tint = if (isSelected) item.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (kannadaMode) item.nameKn else item.nameEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) item.accentColor else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Daily Forecast Prediction Body (full unclipped typography)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (kannadaMode) forecastKn else forecastEn,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+
+            // Lucky Color & Lucky Number Footer Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = activeRashi.accentColor.copy(alpha = 0.12f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (kannadaMode) {
+                            "ಶುಭ ಬಣ್ಣ: ${activeRashi.luckyColorKn}"
+                        } else {
+                            "Lucky Color: ${activeRashi.luckyColorEn}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = activeRashi.accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = if (kannadaMode) {
+                            "ಶುಭ ಸಂಖ್ಯೆ: ${KannadaCalendarHelper.toKannadaDigits(activeRashi.luckyNumber)}"
+                        } else {
+                            "Lucky No: ${activeRashi.luckyNumber}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
 object HolidayTtsManager {
     private var engine: TextToSpeech? = null
     @Volatile private var isReady = false
