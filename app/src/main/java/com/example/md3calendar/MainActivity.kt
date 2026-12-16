@@ -1807,6 +1807,35 @@ fun Md3CalendarRoot(
                             )
                         }
 
+                        AnimatedVisibility(
+                            visible = settings.showWeatherCard && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+                        ) {
+                            LiveOemWeatherCard(
+                                kannadaMode = settings.kannadaModeEnabled,
+                                defaultCityIndex = settings.defaultWeatherCityIndex,
+                                useFahrenheit = settings.weatherUseFahrenheit,
+                                onCityChanged = { idx ->
+                                    onUpdateSettings(settings.copy(defaultWeatherCityIndex = idx))
+                                },
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = settings.showPrajavaniQuoteCard && !searchActive && effectiveView != CalendarViewMode.SCHEDULE,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+                        ) {
+                            PrajavaniDailyQuoteCard(
+                                date = selectedDate,
+                                kannadaMode = settings.kannadaModeEnabled,
+                                liveFetchEnabled = settings.prajavaniLiveFetchEnabled,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
+
                         val relativeLabel = when (ChronoUnit.DAYS.between(today, selectedDate)) {
                             0L -> "Today"
                             1L -> "Tomorrow"
@@ -3075,6 +3104,238 @@ fun CalendarSettingsScreen(
                                 }
                             )
                         }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                    // SECTION 1: Live OEM Weather Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Live OEM Weather Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Live OEM Weather", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Animated 8-phenomenon live sky card",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showWeatherCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showWeatherCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Default City", style = MaterialTheme.typography.bodyMedium)
+                                val cityNames = listOf(
+                                    "Amarawati, KA",
+                                    "Bengaluru, KA",
+                                    "Belagavi, KA",
+                                    "Mysuru, KA",
+                                    "Hubballi, KA",
+                                    "Mangaluru, KA"
+                                )
+                                val safeCityIdx = settings.defaultWeatherCityIndex.coerceIn(0, cityNames.lastIndex)
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        val nextCity = (safeCityIdx + 1) % cityNames.size
+                                        onUpdateSettings(settings.copy(defaultWeatherCityIndex = nextCity))
+                                    },
+                                    label = { Text(cityNames[safeCityIdx], style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Temperature Unit", style = MaterialTheme.typography.bodyMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = !settings.weatherUseFahrenheit,
+                                        onClick = { onUpdateSettings(settings.copy(weatherUseFahrenheit = false)) },
+                                        label = { Text("°C", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    FilterChip(
+                                        selected = settings.weatherUseFahrenheit,
+                                        onClick = { onUpdateSettings(settings.copy(weatherUseFahrenheit = true)) },
+                                        label = { Text("°F", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 2: Daily Panchanga (ಪಂಚಾಂಗ) Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Brightness7,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Daily Panchanga (ಪಂಚಾಂಗ) Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Daily Panchanga", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Tithi, Nakshatra, Yoga, Karana & symbols",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showPanchangaCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showPanchangaCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Auto-Expand Muhurta & Rahu Kala", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Keep Abhijit, Rahu & Yamaganda timings open",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.panchangaAutoExpand,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(panchangaAutoExpand = it)) }
+                                )
+                            }
+                        }
+                    }
+
+                    // SECTION 3: Prajavani Daily Quote (ನುಡಿಮುತ್ತು) Settings
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FormatQuote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Prajavani Daily Quote Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Show Prajavani Daily Quote", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Separate Kannada Nudimuttu quote section",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.showPrajavaniQuoteCard,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(showPrajavaniQuoteCard = it)) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Live Prajavani Grep Sync", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Fetch live daily quote from prajavani.net",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.prajavaniLiveFetchEnabled,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(prajavaniLiveFetchEnabled = it)) }
+                                )
+                            }
+                        }
+                    }
                     }
 
                     Text("Calendar color", style = MaterialTheme.typography.labelLarge)
@@ -4627,6 +4888,8 @@ fun PrajavaniDailyQuoteCard(
                             }
                         }
                     }
+
+
 
                     Surface(
                         onClick = {
